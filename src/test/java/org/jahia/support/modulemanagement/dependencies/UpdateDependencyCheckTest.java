@@ -35,6 +35,9 @@ public class UpdateDependencyCheckTest {
     }
 
     private static Map<String, String> urls(String... keysAndUrls) {
+        if (keysAndUrls.length % 2 != 0) {
+            throw new IllegalArgumentException("urls takes pairs of an update key and a URL");
+        }
         Map<String, String> urls = new HashMap<>();
         for (int i = 0; i < keysAndUrls.length; i += 2) {
             urls.put(keysAndUrls[i], keysAndUrls[i + 1]);

@@ -134,6 +134,21 @@ public class ModuleDependenciesTest {
                 + "\n"));
     }
 
+    @Test
+    public void refusesATypedAttributeThatIsNoNumber() throws IOException {
+        // NumberFormatException is an IllegalArgumentException: the update then goes in unchecked
+        try {
+            ModuleDependencies.fromManifest(manifest("Manifest-Version: 1.0\n"
+                    + "Bundle-SymbolicName: x\n"
+                    + "Bundle-Version: 1.0.0\n"
+                    + "Provide-Capability: com.jahia.modules.dependencies;moduleIdentifier=x;build:Long=abc,com.jahia.server.version;version:Version=\"8.2\"\n"
+                    + "\n"));
+            fail("a typed attribute that is no number must make the manifest unreadable");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().startsWith("Cannot read the module dependencies of x 1.0.0"));
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private static <T> T stub(Class<T> type, Map<String, Object> answers) {
         return (T) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> {
