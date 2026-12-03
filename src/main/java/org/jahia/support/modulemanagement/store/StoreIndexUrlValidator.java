@@ -15,7 +15,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Egress filter for the store module index URL (JAHIA-SEC-271, CWE-918).
+ * Egress filter for a store URL: the module index URL or a module JAR {@code downloadUrl}
+ * (JAHIA-SEC-271, CWE-918).
  *
  * <p>{@code storeModuleListUrl} is an OSGi configuration value, and the configuration file is
  * writable by anyone holding a config-write primitive against this component's PID. Because a write
@@ -150,10 +151,10 @@ public final class StoreIndexUrlValidator {
     }
 
     /**
-     * Admit {@code candidate} as a store module index URL, or refuse it with a message an operator
-     * can act on.
+     * Admit {@code candidate} as a store URL, the module index URL or a module JAR {@code downloadUrl},
+     * or refuse it with a message an operator can act on.
      *
-     * @param candidate the configured or redirected-to URL
+     * @param candidate the configured URL, a module JAR {@code downloadUrl}, or a redirect target of either
      * @throws StoreIndexUrlRejectedException if the URL is malformed, uses a scheme other than
      *                                        https, embeds credentials, or names a host that
      *                                        resolves into a non-routable / internal range

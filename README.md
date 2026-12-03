@@ -139,11 +139,11 @@ The module provides a comprehensive GraphQL API under `admin.modulesManagement` 
 **Module Updates:**
 - **`updateModules(jahiaOnly: Boolean, dryRun: Boolean, autostart: Boolean, uninstallPrevious: Boolean, forceUpdateAll: Boolean, onStartup: Boolean, filters: [String]): GqlUpdateModulesResult`**
   - Updates modules; returns the updated modules, the provisioning YAML, in `skipped` each update left out of the YAML, and in `unchecked` each update in the YAML whose dependencies could not be checked, each with its reason
-  - Before it writes the YAML, it reads the manifest of each new version from its `downloadUrl` and leaves out an update when a dependency would be unmet after the batch: a module that the new version requires, or a module that an active module requires from the previous version. An update whose manifest cannot be read goes into the YAML unchecked, and another update that requires its module is checked against the version it installs
+  - Before it writes the YAML, it reads the manifest of each new version from its `downloadUrl` and leaves out an update when a dependency would be unmet after the batch: a module that the new version requires, or a module that an active module requires from the previous version. An update whose manifest cannot be read goes into the YAML unchecked, and another update that requires its module is checked against the version it installs; when that version cannot be read, the other update goes into the YAML unchecked too
   - `jahiaOnly` (default: true) — updates only Jahia modules if true
   - `dryRun` (default: false) — previews changes without applying
   - `autostart` (default: false) — automatically starts bundles after update
-  - `uninstallPrevious` (default: false) — removes old versions
+  - `uninstallPrevious` (default: false) — written to the YAML as `uninstallPreviousVersion`; Jahia removes the previous version of each updated module whatever this flag says, even when the new version does not start
   - `forceUpdateAll` (default: false) — forces update even if no new version available
   - `filters` — regex patterns to filter by module name
 
@@ -213,8 +213,10 @@ mutation {
         dryRun: true
         filters: ["jcontent", ".*dashboard.*"]
       ) {
-        yaml
+        yamlScript
         modules
+        skipped { module reason }
+        unchecked { module reason }
       }
     }
   }

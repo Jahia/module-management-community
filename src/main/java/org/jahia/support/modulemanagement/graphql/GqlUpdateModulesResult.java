@@ -24,7 +24,7 @@ public class GqlUpdateModulesResult {
     @GraphQLField
     @GraphQLNonNull
     @GraphQLName("modules")
-    @GraphQLDescription("List of module symbolic names that were (or would be) updated")
+    @GraphQLDescription("The update keys, <symbolic name>/<installed version> : <new version>, of the updates that were (or would be) applied")
     public Set<String> getModules() {
         return result.getModules();
     }
@@ -47,7 +47,7 @@ public class GqlUpdateModulesResult {
     @GraphQLField
     @GraphQLNonNull
     @GraphQLName("unchecked")
-    @GraphQLDescription("Updates in the script whose dependencies could not be checked, as their manifest could not be read, with the reason")
+    @GraphQLDescription("Updates in the script whose dependencies could not be checked, as their manifest could not be read or they require a module whose update installs an unknown version, with the reason")
     public List<GqlModuleUpdateReason> getUnchecked() {
         return reasons(result.getUnchecked());
     }

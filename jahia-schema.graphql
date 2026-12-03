@@ -4562,13 +4562,13 @@ type TranslatedField {
 
 "Result of an updateModules operation"
 type UpdateModulesResult {
-    "List of module symbolic names that were (or would be) updated"
+    "The update keys, <symbolic name>/<installed version> : <new version>, of the updates that were (or would be) applied"
     modules: [String]!
     "The generated provisioning YAML script. In dry-run mode no changes are applied; in live mode this script was written to the patches folder."
     yamlScript: String
     "Updates left out of the script because a dependency would be unmet after the batch, with the reason"
     skipped: [ModuleUpdateReason]!
-    "Updates in the script whose dependencies could not be checked, as their manifest could not be read, with the reason"
+    "Updates in the script whose dependencies could not be checked, as their manifest could not be read or they require a module whose update installs an unknown version, with the reason"
     unchecked: [ModuleUpdateReason]!
 }
 

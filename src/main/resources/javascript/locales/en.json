@@ -203,7 +203,7 @@
         "persisted": "Settings are saved automatically."
       },
       "uninstallPrevious": "Uninstall previous version",
-      "uninstallPreviousDesc": "Remove the previously installed version of each module after the new version is successfully installed.",
+      "uninstallPreviousDesc": "Asks Jahia to remove the previously installed version of each module. Jahia removes it whatever this option says, even when the new version does not start.",
       "updatesOnly": "Show updates only"
     },
     "lastUpdate": "Latest updates checked at {{date}}",
@@ -326,7 +326,7 @@
         "noUpdates": "No modules require updates.",
         "skipped": "{{count}} update(s) skipped, as a dependency would be unmet after the update",
         "noApplicableUpdates": "No update can be applied.",
-        "unchecked": "{{count}} update(s) without a dependency check, as their manifest could not be read",
+        "unchecked": "{{count}} update(s) without a full dependency check: a manifest could not be read",
         "title": "Dry run — Update preview",
         "subtitle": "{{count}} module(s) would be updated",
         "downloadSh": "Download .sh",
