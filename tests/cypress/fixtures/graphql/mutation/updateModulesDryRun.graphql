@@ -8,6 +8,10 @@ mutation UpdateModulesDryRun($jahiaOnly: Boolean, $dryRun: Boolean) {
                     module
                     reason
                 }
+                unchecked {
+                    module
+                    reason
+                }
             }
         }
     }

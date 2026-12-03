@@ -41,7 +41,7 @@ const UPDATE_MODULES_MUTATION = gql`mutation (
             jahiaOnly: true, filters: $filter,
             dryRun: $dryRun, autostart: $autostart,
             uninstallPrevious: $uninstall, onStartup: $onStartup
-        ) { modules yamlScript skipped { module reason } }
+        ) { modules yamlScript skipped { module reason } unchecked { module reason } }
     }}
 }`;
 
@@ -268,31 +268,34 @@ const ModuleManagementCommunityApp = () => {
             const updatedModules = updateResult?.modules ?? [];
             const yamlScript = updateResult?.yamlScript;
             const skipped = updateResult?.skipped ?? [];
+            const unchecked = updateResult?.unchecked ?? [];
 
             if (preferences.dryRun && (yamlScript || skipped.length > 0)) {
-                setDryRunResult({modules: Array.from(updatedModules), yamlScript, skipped});
+                setDryRunResult({modules: Array.from(updatedModules), yamlScript, skipped, unchecked});
+            } else if (skipped.length === 0 && unchecked.length === 0) {
+                notify(
+                    expandedFilter.length > 0 ?
+                        t('label.updateAllSuccessWithFilter', {modules: expandedFilter.join(', '), interpolation: {escapeValue: false}}) :
+                        t('label.updateAllSuccess'),
+                    ['closeButton', 'closeAfter5s']
+                );
+                await refreshAll();
             } else {
-                if (skipped.length === 0 || updatedModules.length > 0) {
-                    const applied = skipped.length > 0 ? Array.from(updatedModules) : expandedFilter;
-                    notify(
-                        applied.length > 0 ?
-                            t('label.updateAllSuccessWithFilter', {modules: applied.join(', '), interpolation: {escapeValue: false}}) :
-                            t('label.updateAllSuccess'),
-                        ['closeButton', 'closeAfter5s']
-                    );
+                // One notice: a second notify replaces the first
+                const parts = [];
+                if (updatedModules.length > 0) {
+                    parts.push(t('label.updateAllSuccessWithFilter', {modules: Array.from(updatedModules).join(', '), interpolation: {escapeValue: false}}));
                 }
 
                 if (skipped.length > 0) {
-                    notify(
-                        t('label.updateSkipped', {
-                            count: skipped.length,
-                            reasons: skipped.map(s => s.reason).join('; '),
-                            interpolation: {escapeValue: false}
-                        }),
-                        ['closeButton']
-                    );
+                    parts.push(t('label.updateSkipped', {count: skipped.length, reasons: skipped.map(s => s.reason).join('; '), interpolation: {escapeValue: false}}));
                 }
 
+                if (unchecked.length > 0) {
+                    parts.push(t('label.updateUnchecked', {count: unchecked.length, reasons: unchecked.map(s => s.reason).join('; '), interpolation: {escapeValue: false}}));
+                }
+
+                notify(parts.join(' '), ['closeButton']);
                 await refreshAll();
             }
         } catch (e) {
@@ -456,6 +459,7 @@ const ModuleManagementCommunityApp = () => {
                                     modules={dryRunResult?.modules}
                                     yamlScript={dryRunResult?.yamlScript}
                                     skipped={dryRunResult?.skipped}
+                                    unchecked={dryRunResult?.unchecked}
                                     onClose={() => setDryRunResult(null)}/>
                 <InstallFromStoreDialog
                     isOpen={isInstallFromStoreOpen}

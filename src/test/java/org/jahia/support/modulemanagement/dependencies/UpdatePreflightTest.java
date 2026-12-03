@@ -117,6 +117,38 @@ public class UpdatePreflightTest {
     }
 
     @Test
+    public void findsTheOwnFailureOfAnUpdateBehindAnInducedOne() {
+        // bbb 2.0 fails on aaa=[1,2) only because aaa is updated too, but missing-module fails it on its own
+        UpdatePreflight.Result result = UpdatePreflight.check(
+                modules(module("aaa", "2.0.0", "bbb=[1,2)"), module("bbb", "2.0.0", "aaa=[1,2),missing-module")),
+                modules(module("aaa", "1.0.0", null), module("bbb", "1.5.0", null)));
+
+        assertEquals(Collections.singleton("aaa"), result.getAccepted());
+        assertTrue(result.getSkipped().get("bbb"), result.getSkipped().get("bbb").contains("missing-module"));
+    }
+
+    @Test
+    public void appliesAgainAnUpdateSkippedEarlyInAChainOfInducedFailures() {
+        UpdatePreflight.Result result = UpdatePreflight.check(
+                modules(module("aaa", "2.0.0", "bbb=[1,2)"), module("bbb", "2.0.0", "ccc=[1,2)"), module("ccc", "2.0.0", null)),
+                modules(module("aaa", "1.0.0", null), module("bbb", "1.5.0", null), module("ccc", "1.0.0", null)));
+
+        assertEquals(new TreeSet<>(Arrays.asList("aaa", "ccc")), result.getAccepted());
+        assertEquals(Collections.singleton("bbb"), result.getSkipped().keySet());
+    }
+
+    @Test
+    public void skipsAnUpdateWhenOnlyInducedFailuresRemain() {
+        // aaa 2.0 needs bbb below 2 and bbb 2.0 needs nothing: one of the two has to wait
+        UpdatePreflight.Result result = UpdatePreflight.check(
+                modules(module("aaa", "2.0.0", "bbb=[1,2)"), module("bbb", "2.0.0", null)),
+                modules(module("aaa", "1.0.0", null), module("bbb", "1.5.0", null)));
+
+        assertEquals(1, result.getAccepted().size());
+        assertEquals(1, result.getSkipped().size());
+    }
+
+    @Test
     public void protectsAModuleThatKeepsItsVersionBecauseItsOwnUpdateIsSkipped() {
         UpdatePreflight.Result result = UpdatePreflight.check(
                 modules(module("jcontent", "4.0.0", null), module("content-governance", "2.0.0", "jcontent=[4,5),missing-module")),

@@ -44,6 +44,7 @@ public class ModuleManagementCommunityUpdateCommand implements Action {
         UpdateModulesResult result = communityService.updateModules(true, dryRun, null, clean, clean, force, false);
         StringBuilder skipped = new StringBuilder();
         result.getSkipped().forEach((update, reason) -> skipped.append("\nSkipped ").append(update).append(": ").append(reason));
+        result.getUnchecked().forEach((update, reason) -> skipped.append("\nUnchecked ").append(update).append(": ").append(reason));
         if (dryRun && result.getYamlScript() != null) {
             return "Dry run — provisioning script:\n" + result.getYamlScript() + skipped;
         }

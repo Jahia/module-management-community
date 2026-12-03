@@ -227,6 +227,7 @@ describe('Module Management Community — features & accessibility', () => {
                 expect(result).to.have.property('yamlScript')
                 expect(result).to.have.property('modules')
                 expect(result.skipped, 'skipped updates').to.be.an('array')
+                expect(result.unchecked, 'unchecked updates').to.be.an('array')
                 result.skipped.forEach((skipped) => {
                     expect(result.modules, 'a skipped update stays out of the script').not.to.include(skipped.module)
                     expect(skipped.reason, 'the reason of ' + skipped.module).to.be.a('string').and.not.be.empty

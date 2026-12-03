@@ -4464,11 +4464,11 @@ type StaticAsset {
     ): String
 }
 
-"An update that updateModules skipped, because its module could not start after the update"
-type SkippedModuleUpdate {
+"An update of updateModules that is skipped or applied unchecked, with the reason"
+type ModuleUpdateReason {
     "The update, in the same form as the entries of modules"
     module: String!
-    "Why the update is skipped, such as the dependency that would be missing"
+    "Why: the dependency that would be unmet after the batch, or why its dependencies were not checked"
     reason: String!
 }
 
@@ -4566,8 +4566,10 @@ type UpdateModulesResult {
     modules: [String]!
     "The generated provisioning YAML script. In dry-run mode no changes are applied; in live mode this script was written to the patches folder."
     yamlScript: String
-    "Updates left out of the script because their module could not start after the update, with the reason"
-    skipped: [SkippedModuleUpdate]!
+    "Updates left out of the script because a dependency would be unmet after the batch, with the reason"
+    skipped: [ModuleUpdateReason]!
+    "Updates in the script whose dependencies could not be checked, as their manifest could not be read, with the reason"
+    unchecked: [ModuleUpdateReason]!
 }
 
 "GraphQL representation of a usage (node holding the reference + list of properties referencing the caller)"

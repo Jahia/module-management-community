@@ -312,9 +312,10 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
      * @param jahiaOnly If true, only Jahia modules will be considered.
      * @param dryRun    If true, no actual updates will be performed, just a check for available updates.
      * @param filters   List of regex patterns to filter modules by their names.
-     * @return the updates in the script, the script, and the updates left out of the script because
-     *         a dependency would be unmet after the batch, with their reason; the script is null when
-     *         no update goes in it
+     * @return the updates in the script, the script, the updates left out of the script because a
+     *         dependency would be unmet after the batch, and the updates in the script whose
+     *         dependencies could not be checked, each with its reason; the script is null when no
+     *         update goes in it
      * @throws IOException If an error occurs during the update process.
      */
 
@@ -356,7 +357,8 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         if (currentUpdates == null) {
             throw new DataFetchingException("The list of available updates was cleared during the update, please try again");
         }
-        Map<String, String> skipped = checkDependencies(updates, currentUpdates);
+        UpdateDependencyCheck.Outcome dependencies = checkDependencies(updates, currentUpdates);
+        Map<String, String> skipped = dependencies.getSkipped();
         updates.removeAll(skipped.keySet());
         if (updates.isEmpty()) {
             return new UpdateModulesResult(Collections.emptySet(), null, skipped);
@@ -391,25 +393,25 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             logger.info("Dry run mode enabled, not executing provisioning script:\n{}", yamlScript);
         }
 
-        return new UpdateModulesResult(updates, yamlScript, skipped);
+        return new UpdateModulesResult(updates, yamlScript, skipped, dependencies.getUnchecked());
     }
 
     /**
-     * Returns the updates that {@link UpdateDependencyCheck} skips against the active bundles, with
-     * their reason, by update key.
+     * Returns the updates that {@link UpdateDependencyCheck} skips against the active bundles, and the
+     * updates it applies unchecked, each with its reason, by update key.
      */
-    private Map<String, String> checkDependencies(Set<String> updates, Map<String, String> downloadUrls) {
+    private UpdateDependencyCheck.Outcome checkDependencies(Set<String> updates, Map<String, String> downloadUrls) throws IOException {
         Map<String, ModuleDependencies> active = new HashMap<>();
         for (Bundle bundle : bundleContext.getBundles()) {
             if (bundle.getState() == Bundle.ACTIVE && bundle.getSymbolicName() != null) {
                 active.put(bundle.getSymbolicName(), ModuleDependencies.fromBundle(bundle));
             }
         }
-        Map<String, String> skipped = dependencyCheck.check(updates, downloadUrls, active);
-        if (!skipped.isEmpty()) {
-            logger.warn("Skipping module updates that would leave a dependency unmet: {}", skipped);
+        UpdateDependencyCheck.Outcome outcome = dependencyCheck.check(updates, downloadUrls, active);
+        if (!outcome.getSkipped().isEmpty()) {
+            logger.warn("Skipping module updates that would leave a dependency unmet: {}", outcome.getSkipped());
         }
-        return skipped;
+        return outcome;
     }
 
     @Nonnull

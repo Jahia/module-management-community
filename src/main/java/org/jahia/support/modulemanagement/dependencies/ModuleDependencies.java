@@ -144,7 +144,7 @@ public final class ModuleDependencies {
                 addDerivedCapabilities(symbolicName, version, attributes.getValue(ATTR_NAME_BUNDLE_NAME), capabilities);
                 addDerivedRequirements(attributes.getValue(ATTR_NAME_JAHIA_DEPENDS), requirements);
             }
-        } catch (InvalidSyntaxException | RuntimeException e) {
+        } catch (InvalidSyntaxException | IllegalArgumentException e) {
             throw new IllegalArgumentException("Cannot read the module dependencies of " + symbolicName + " " + version
                     + ": " + e.getMessage(), e);
         }

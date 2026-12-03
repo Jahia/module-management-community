@@ -1,5 +1,6 @@
 package org.jahia.support.modulemanagement.dependencies;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -20,11 +21,13 @@ import static org.jahia.services.modulemanager.Constants.OSGI_CAPABILITY_MODULE_
  *     <li>an active module that stays requires a dependency that only its previous version provided.</li>
  * </ul>
  * A skipped update keeps its module on its current version, which can in turn skip another update.
- * An update whose own dependencies fail goes first, so that an update that fails only because another
- * update of the batch changes a module is skipped only when that other update applies.
+ * An update that fails on its own goes first. An update that fails only because another update of the
+ * batch changes a module goes last, and each skipped update is applied again once the batch without
+ * it fails no update.
  * <p>
  * An unchecked update is applied without a check, because its new version cannot be read: a
- * requirement that names its module counts as met, and its previous version protects no dependent.
+ * requirement that names its module counts as met, and no update is skipped to keep its previous
+ * version working, since that version goes away.
  */
 public final class UpdatePreflight {
 
@@ -94,12 +97,8 @@ public final class UpdatePreflight {
                 if (skipped.containsKey(target.getKey())) {
                     continue;
                 }
-                Failure failure = unmetDependency(target.getKey(), target.getValue(), sortedTargets, sortedActive,
-                        skipped, after, uncheckedIdentifiers);
-                if (failure == null) {
-                    failure = brokenDependent(target.getKey(), target.getValue(), sortedTargets, sortedActive, skipped,
-                            after, unchecked);
-                }
+                Failure failure = failureOf(target.getKey(), target.getValue(), sortedTargets, sortedActive, skipped,
+                        after, unchecked, uncheckedIdentifiers);
                 if (failure != null && !failure.inducedByAnotherUpdate) {
                     toSkip = target.getKey();
                     skipped.put(toSkip, failure.reason);
@@ -115,6 +114,19 @@ public final class UpdatePreflight {
                 skipped.put(toSkip, induced.reason);
             }
         } while (toSkip != null);
+
+        boolean appliedAgain;
+        do {
+            appliedAgain = false;
+            for (String name : new ArrayList<>(skipped.keySet())) {
+                String reason = skipped.remove(name);
+                if (anyFailure(sortedTargets, sortedActive, skipped, unchecked, uncheckedIdentifiers)) {
+                    skipped.put(name, reason);
+                } else {
+                    appliedAgain = true;
+                }
+            }
+        } while (appliedAgain);
 
         Set<String> accepted = new TreeSet<>(sortedTargets.keySet());
         accepted.removeAll(skipped.keySet());
@@ -150,12 +162,40 @@ public final class UpdatePreflight {
         return after;
     }
 
+    private static boolean anyFailure(Map<String, ModuleDependencies> targets, Map<String, ModuleDependencies> active,
+                                      Map<String, String> skipped, Set<String> unchecked, Set<String> uncheckedIdentifiers) {
+        Map<String, ModuleDependencies> after = stateAfter(targets, active, skipped);
+        for (Map.Entry<String, ModuleDependencies> target : targets.entrySet()) {
+            if (!skipped.containsKey(target.getKey()) && failureOf(target.getKey(), target.getValue(), targets, active,
+                    skipped, after, unchecked, uncheckedIdentifiers) != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // a failure of the update itself comes before a failure that another update of the batch induces
+    private static Failure failureOf(String name, ModuleDependencies target,
+                                     Map<String, ModuleDependencies> targets,
+                                     Map<String, ModuleDependencies> active,
+                                     Map<String, String> skipped,
+                                     Map<String, ModuleDependencies> after,
+                                     Set<String> unchecked, Set<String> uncheckedIdentifiers) {
+        Failure unmet = unmetDependency(name, target, targets, active, skipped, after, uncheckedIdentifiers);
+        if (unmet != null && !unmet.inducedByAnotherUpdate) {
+            return unmet;
+        }
+        Failure broken = brokenDependent(name, target, targets, active, skipped, after, unchecked);
+        return broken != null ? broken : unmet;
+    }
+
     private static Failure unmetDependency(String name, ModuleDependencies target,
                                            Map<String, ModuleDependencies> targets,
                                            Map<String, ModuleDependencies> active,
                                            Map<String, String> skipped,
                                            Map<String, ModuleDependencies> after,
                                            Set<String> uncheckedIdentifiers) {
+        Failure induced = null;
         for (ModuleDependencies.Requirement requirement : target.getRequirements()) {
             if (requirement.isOptional() || requirement.namesAnyModule(uncheckedIdentifiers)
                     || isProvided(requirement, after.values())) {
@@ -163,9 +203,14 @@ public final class UpdatePreflight {
             }
             String reason = String.format("%s %s requires %s, which no active module provides after the update",
                     target.getSymbolicName(), target.getVersion(), requirement);
-            return new Failure(reason, isMetByThePreviousVersionOfAnotherUpdate(requirement, name, targets, active, skipped));
+            if (!isMetByThePreviousVersionOfAnotherUpdate(requirement, name, targets, active, skipped)) {
+                return new Failure(reason, false);
+            }
+            if (induced == null) {
+                induced = new Failure(reason, true);
+            }
         }
-        return null;
+        return induced;
     }
 
     private static boolean isMetByThePreviousVersionOfAnotherUpdate(ModuleDependencies.Requirement requirement, String name,
