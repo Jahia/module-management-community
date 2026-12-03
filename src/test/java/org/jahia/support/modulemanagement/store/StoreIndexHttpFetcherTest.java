@@ -13,6 +13,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -320,6 +321,29 @@ public class StoreIndexHttpFetcherTest {
         try {
             StoreIndexHttpFetcher.fetchManifest(baseUrl + "/big-manifest.jar", url -> { }, 64 * 1024);
             fail("expected the oversized manifest to be refused");
+        } catch (IOException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("exceeds the maximum allowed size of 65536 bytes"));
+        }
+    }
+
+    @Test
+    public void refusesAManifestThatInflatesBeyondTheCap() throws IOException {
+        // Arrange: 4 MB of one character deflates to a few KB, under the cap
+        char[] repeated = new char[4 * 1024 * 1024];
+        Arrays.fill(repeated, 'a');
+        Manifest manifest = new Manifest();
+        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        manifest.getMainAttributes().putValue("Bundle-SymbolicName", "permalink-generator");
+        manifest.getMainAttributes().putValue("X-Padding", new String(repeated));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        new JarOutputStream(bytes, manifest).close();
+        assertTrue("the JAR must stay under the cap, was " + bytes.size(), bytes.size() < 64 * 1024);
+        serveBytes("/bomb-manifest.jar", bytes.toByteArray());
+
+        // Act + Assert
+        try {
+            StoreIndexHttpFetcher.fetchManifest(baseUrl + "/bomb-manifest.jar", url -> { }, 64 * 1024);
+            fail("expected the inflated manifest to be refused");
         } catch (IOException e) {
             assertTrue(e.getMessage(), e.getMessage().contains("exceeds the maximum allowed size of 65536 bytes"));
         }

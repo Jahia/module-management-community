@@ -9,8 +9,10 @@ import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.jar.JarInputStream;
+import java.util.jar.JarFile;
 import java.util.jar.Manifest;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 /**
  * Fetches the store module catalogue JSON, and the manifest of a module JAR at a catalogue
@@ -26,7 +28,7 @@ public final class StoreIndexHttpFetcher {
     /** Cap the download to defend against an oversized / malicious response body. */
     public static final int MAX_STORE_INDEX_BYTES = 32 * 1024 * 1024; // 32 MB
 
-    /** Cap the bytes read from a module JAR before its manifest must have been found. */
+    /** Cap the bytes read from a module JAR before its manifest must have been found, and the inflated manifest. */
     public static final int MAX_MANIFEST_BYTES = 1024 * 1024; // 1 MB
 
     private static final int MAX_REDIRECTS = 5;
@@ -77,7 +79,7 @@ public final class StoreIndexHttpFetcher {
     /**
      * @param url      the download URL of a module JAR
      * @param policy   admission policy applied to the initial URL and to every redirect target
-     * @param maxBytes hard cap on the bytes read before the manifest is found
+     * @param maxBytes hard cap on the bytes read before the manifest is found, and on the inflated manifest
      * @return the manifest of the JAR
      * @throws StoreIndexUrlRejectedException if the URL, or any redirect target, fails the policy
      * @throws IOException                    on a transport error, a redirect loop, or a body that is
@@ -85,12 +87,16 @@ public final class StoreIndexHttpFetcher {
      */
     public static Manifest fetchManifest(String url, StoreIndexUrlValidator.UrlPolicy policy, int maxBytes) throws IOException {
         return fetch(url, policy, "application/java-archive", in -> {
-            try (JarInputStream jar = new JarInputStream(new BoundedInputStream(in, maxBytes))) {
-                Manifest manifest = jar.getManifest();
-                if (manifest == null) {
+            try (ZipInputStream jar = new ZipInputStream(new BoundedInputStream(in, maxBytes))) {
+                ZipEntry entry = jar.getNextEntry();
+                // a JAR starts with its META-INF/ directory or with its manifest, where JarInputStream looks too
+                if (entry != null && "META-INF/".equalsIgnoreCase(entry.getName())) {
+                    entry = jar.getNextEntry();
+                }
+                if (entry == null || !JarFile.MANIFEST_NAME.equalsIgnoreCase(entry.getName())) {
                     throw new IOException("No manifest found at the start of " + url);
                 }
-                return manifest;
+                return new Manifest(new BoundedInputStream(jar, maxBytes));
             }
         });
     }
@@ -141,12 +147,12 @@ public final class StoreIndexHttpFetcher {
 
     private static String resolveRedirect(String currentUrl, String location) throws IOException {
         if (location == null || location.trim().isEmpty()) {
-            throw new IOException("Store module index fetch got a redirect without a Location header from " + currentUrl);
+            throw new IOException("Store fetch got a redirect without a Location header from " + currentUrl);
         }
         try {
             return new URL(new URL(currentUrl), location.trim()).toExternalForm();
         } catch (MalformedURLException e) {
-            throw new IOException("Store module index fetch got an unusable redirect Location '" + location
+            throw new IOException("Store fetch got an unusable redirect Location '" + location
                     + "' from " + currentUrl, e);
         }
     }
