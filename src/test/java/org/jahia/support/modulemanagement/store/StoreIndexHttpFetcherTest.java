@@ -5,6 +5,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -12,7 +13,14 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.jar.Attributes;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -256,5 +264,115 @@ public class StoreIndexHttpFetcherTest {
 
         // Assert
         assertEquals("hello", new String(read, StandardCharsets.UTF_8));
+    }
+
+    private static byte[] jarWithManifest(String symbolicName, int padding) throws IOException {
+        Manifest manifest = new Manifest();
+        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        manifest.getMainAttributes().putValue("Bundle-SymbolicName", symbolicName);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (JarOutputStream jar = new JarOutputStream(bytes, manifest)) {
+            jar.putNextEntry(new JarEntry("padding.bin"));
+            byte[] incompressible = new byte[padding];
+            new Random(42).nextBytes(incompressible);
+            jar.write(incompressible);
+            jar.closeEntry();
+        }
+        return bytes.toByteArray();
+    }
+
+    private void serveBytes(String path, byte[] payload) {
+        server.createContext(path, exchange -> {
+            exchange.sendResponseHeaders(200, payload.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(payload);
+            }
+        });
+    }
+
+    @Test
+    public void readsTheManifestOfAJarWithoutReadingTheWholeJar() throws IOException {
+        // Arrange: far more bytes than the cap follow the manifest
+        byte[] jar = jarWithManifest("permalink-generator", 4 * 1024 * 1024);
+        assertTrue("the JAR must exceed the cap, was " + jar.length, jar.length > 1024 * 1024);
+        serveBytes("/module.jar", jar);
+
+        // Act
+        Manifest manifest = StoreIndexHttpFetcher.fetchManifest(baseUrl + "/module.jar", url -> { }, 64 * 1024);
+
+        // Assert
+        assertEquals("permalink-generator", manifest.getMainAttributes().getValue("Bundle-SymbolicName"));
+    }
+
+    @Test
+    public void refusesAManifestLargerThanTheCap() throws IOException {
+        // Arrange: a random attribute value deflates to far more than the cap
+        byte[] random = new byte[200 * 1024];
+        new Random(7).nextBytes(random);
+        Manifest manifest = new Manifest();
+        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        manifest.getMainAttributes().putValue("Bundle-SymbolicName", "permalink-generator");
+        manifest.getMainAttributes().putValue("X-Padding", Base64.getEncoder().encodeToString(random));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        new JarOutputStream(bytes, manifest).close();
+        serveBytes("/big-manifest.jar", bytes.toByteArray());
+
+        // Act + Assert
+        try {
+            StoreIndexHttpFetcher.fetchManifest(baseUrl + "/big-manifest.jar", url -> { }, 64 * 1024);
+            fail("expected the oversized manifest to be refused");
+        } catch (IOException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("exceeds the maximum allowed size of 65536 bytes"));
+        }
+    }
+
+    @Test
+    public void refusesAManifestThatInflatesBeyondTheCap() throws IOException {
+        // Arrange: 4 MB of one character deflates to a few KB, under the cap
+        char[] repeated = new char[4 * 1024 * 1024];
+        Arrays.fill(repeated, 'a');
+        Manifest manifest = new Manifest();
+        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        manifest.getMainAttributes().putValue("Bundle-SymbolicName", "permalink-generator");
+        manifest.getMainAttributes().putValue("X-Padding", new String(repeated));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        new JarOutputStream(bytes, manifest).close();
+        assertTrue("the JAR must stay under the cap, was " + bytes.size(), bytes.size() < 64 * 1024);
+        serveBytes("/bomb-manifest.jar", bytes.toByteArray());
+
+        // Act + Assert
+        try {
+            StoreIndexHttpFetcher.fetchManifest(baseUrl + "/bomb-manifest.jar", url -> { }, 64 * 1024);
+            fail("expected the inflated manifest to be refused");
+        } catch (IOException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("exceeds the maximum allowed size of 65536 bytes"));
+        }
+    }
+
+    @Test
+    public void refusesABodyThatIsNotAJar() {
+        serve("/not-a.jar", 200, "{\"not\": \"a jar\"}", null);
+        try {
+            StoreIndexHttpFetcher.fetchManifest(baseUrl + "/not-a.jar", url -> { }, 64 * 1024);
+            fail("expected a refusal of a body without a manifest");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("No manifest"));
+        }
+    }
+
+    @Test
+    public void revalidatesEachRedirectOfAManifestFetch() {
+        serve("/jar-hop", 302, "", baseUrl + "/blocked.jar");
+        StoreIndexUrlValidator.UrlPolicy policy = url -> {
+            if (url.contains("/blocked")) {
+                throw new StoreIndexUrlRejectedException("policy refused " + url);
+            }
+        };
+        try {
+            StoreIndexHttpFetcher.fetchManifest(baseUrl + "/jar-hop", policy, 64 * 1024);
+            fail("expected the redirect target to be rejected");
+        } catch (IOException e) {
+            assertTrue(e instanceof StoreIndexUrlRejectedException);
+        }
     }
 }

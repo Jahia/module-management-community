@@ -3,6 +3,15 @@
     max-width: 960px;
 }
 
+.skipped {
+    margin-bottom: var(--moon-spacing-medium);
+
+    ul {
+        margin: var(--moon-spacing-small) 0 0;
+        padding-left: var(--moon-spacing-large);
+    }
+}
+
 .moduleList {
     display: flex;
     flex-wrap: wrap;

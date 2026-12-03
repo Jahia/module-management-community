@@ -224,6 +224,17 @@ public class StoreIndexUrlValidatorTest {
     }
 
     @Test
+    public void namesARejectedModuleJarUrlAsAStoreUrl() {
+        // the policy also vets the download URL of a module JAR, whose refusal reaches the unchecked reason
+        try {
+            StoreIndexUrlValidator.validate("http://store.example/permalink-generator-2.0.3.jar");
+            fail("expected rejection");
+        } catch (StoreIndexUrlRejectedException e) {
+            assertTrue("was: " + e.getMessage(), e.getMessage().startsWith("Store URL rejected"));
+        }
+    }
+
+    @Test
     public void theUserInfoDecoyFamilyIsRejectedForEmbeddingCredentialsSpecifically() {
         // Arrange + Act: pin the reason, not just the outcome — if a refactor started reporting
         // these as "no parseable host" it would mean the authority is being parsed differently.

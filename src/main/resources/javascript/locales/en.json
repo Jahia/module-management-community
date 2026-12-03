@@ -203,7 +203,7 @@
         "persisted": "Settings are saved automatically."
       },
       "uninstallPrevious": "Uninstall previous version",
-      "uninstallPreviousDesc": "Remove the previously installed version of each module after the new version is successfully installed.",
+      "uninstallPreviousDesc": "Asks Jahia to remove the previously installed version of each module. Jahia removes it whatever this option says, even when the new version does not start.",
       "updatesOnly": "Show updates only"
     },
     "lastUpdate": "Latest updates checked at {{date}}",
@@ -314,13 +314,19 @@
     "updateAllDryRunTooltip": "Dry run: simulates the update and shows the provisioning script — no changes will be applied.",
     "updateAllLiveTooltip": "Live mode: updates will be applied immediately to this server.",
     "updateAllError": "An error occurred while updating all modules",
+    "updateAllErrorWithReason": "An error occurred while updating all modules: {{reason}}",
     "updateAllSuccess": "All modules have been updated successfully",
     "updateAllSuccessWithFilter": "Modules {{modules}} have been updated successfully",
+    "updateSkipped": "{{count}} update(s) skipped, as a dependency would be unmet after the update: {{reasons}}",
+    "updateUnchecked": "{{count}} update(s) applied without a dependency check: {{reasons}}",
     "dryRun": {
       "dialog": {
         "copy": "Copy YAML",
         "download": "Download .yaml",
         "noUpdates": "No modules require updates.",
+        "skipped": "{{count}} update(s) skipped, as a dependency would be unmet after the update",
+        "noApplicableUpdates": "No update can be applied.",
+        "unchecked": "{{count}} update(s) without a full dependency check: a manifest could not be read",
         "title": "Dry run — Update preview",
         "subtitle": "{{count}} module(s) would be updated",
         "downloadSh": "Download .sh",
