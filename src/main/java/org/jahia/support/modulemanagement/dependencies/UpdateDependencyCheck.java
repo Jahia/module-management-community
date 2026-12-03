@@ -82,7 +82,7 @@ public final class UpdateDependencyCheck {
     }
 
     /**
-     * @param updates      the update keys of the batch, {@code <symbolic name>/<version>}
+     * @param updates      the update keys of the batch, {@code <symbolic name>/<installed version> : <new version>}
      * @param downloadUrls the URL of the JAR each update installs, by update key
      * @param active       the active modules, by symbolic name
      * @return the updates to skip and the updates applied unchecked, each with its reason, by update key
@@ -94,17 +94,21 @@ public final class UpdateDependencyCheck {
         // two installed versions of one module give two update keys of one target
         Map<String, List<String>> keysByName = new HashMap<>();
         Map<String, String> urlsByName = new LinkedHashMap<>();
+        Map<String, String> versionsByName = new HashMap<>();
         for (String updateKey : updates) {
             String symbolicName = StringUtils.substringBefore(updateKey, "/");
             keysByName.computeIfAbsent(symbolicName, name -> new ArrayList<>()).add(updateKey);
             urlsByName.putIfAbsent(symbolicName, downloadUrls.get(updateKey));
+            versionsByName.putIfAbsent(symbolicName, StringUtils.trimToNull(StringUtils.substringAfterLast(updateKey, " : ")));
         }
         Map<String, String> uncheckedByName = new TreeMap<>();
         Map<String, ModuleDependencies> targets = read(urlsByName, uncheckedByName);
 
         Map<String, String> skipped = new LinkedHashMap<>();
         if (!targets.isEmpty()) {
-            UpdatePreflight.check(targets, active, uncheckedByName.keySet()).getSkipped()
+            Map<String, String> uncheckedVersions = new HashMap<>();
+            uncheckedByName.keySet().forEach(name -> uncheckedVersions.put(name, versionsByName.get(name)));
+            UpdatePreflight.check(targets, active, uncheckedVersions).getSkipped()
                     .forEach((name, reason) -> keysByName.get(name).forEach(key -> skipped.put(key, reason)));
         }
         Map<String, String> unchecked = new LinkedHashMap<>();

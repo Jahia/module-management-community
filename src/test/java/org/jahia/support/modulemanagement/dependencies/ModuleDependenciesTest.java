@@ -76,6 +76,19 @@ public class ModuleDependenciesTest {
     }
 
     @Test
+    public void keepsADeclaredCapabilityThatJahiaWouldNotDerive() throws IOException {
+        ModuleDependencies dependencies = ModuleDependencies.fromManifest(manifest("Manifest-Version: 1.0\n"
+                + "Bundle-Name: Content Governance\n"
+                + "Bundle-SymbolicName: content-governance\n"
+                + "Bundle-Version: 1.10.0\n"
+                + "Provide-Capability: com.jahia.modules.dependencies;moduleIdentifier=governance;moduleVersion:Version=\"1.9.0\",\n"
+                + " com.jahia.server.version;version:Version=\"8.2\"\n"
+                + "\n"));
+
+        assertEquals(Collections.singletonList(capability("governance", "1.9.0")), dependencies.getCapabilities());
+    }
+
+    @Test
     public void derivesWhatJahiaDerivesWhenTheJarDeclaresNothing() throws IOException {
         ModuleDependencies dependencies = ModuleDependencies.fromManifest(manifest("Manifest-Version: 1.0\n"
                 + "Bundle-Name: jContent\n"

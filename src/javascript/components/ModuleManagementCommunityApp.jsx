@@ -300,7 +300,8 @@ const ModuleManagementCommunityApp = () => {
             }
         } catch (e) {
             console.error('Error updating modules:', e);
-            notify(t('label.updateAllError'), ['closeButton', 'closeAfter5s']);
+            const reason = e.graphQLErrors?.[0]?.message;
+            notify(reason ? t('label.updateAllErrorWithReason', {reason, interpolation: {escapeValue: false}}) : t('label.updateAllError'), ['closeButton', 'closeAfter5s']);
         }
     }, [dependentUpdates, updates, updateAll, preferences, notify, announce, t, refreshAll]);
 

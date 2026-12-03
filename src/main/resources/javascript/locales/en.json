@@ -314,6 +314,7 @@
     "updateAllDryRunTooltip": "Dry run: simulates the update and shows the provisioning script — no changes will be applied.",
     "updateAllLiveTooltip": "Live mode: updates will be applied immediately to this server.",
     "updateAllError": "An error occurred while updating all modules",
+    "updateAllErrorWithReason": "An error occurred while updating all modules: {{reason}}",
     "updateAllSuccess": "All modules have been updated successfully",
     "updateAllSuccessWithFilter": "Modules {{modules}} have been updated successfully",
     "updateSkipped": "{{count}} update(s) skipped, as a dependency would be unmet after the update: {{reasons}}",

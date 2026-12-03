@@ -357,6 +357,11 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         if (currentUpdates == null) {
             throw new DataFetchingException("The list of available updates was cleared during the update, please try again");
         }
+        for (String updateKey : updates) {
+            if (currentUpdates.get(updateKey) == null) {
+                throw new DataFetchingException("The update " + updateKey + " left the list of available updates during the update, please try again");
+            }
+        }
         UpdateDependencyCheck.Outcome dependencies = checkDependencies(updates, currentUpdates);
         Map<String, String> skipped = dependencies.getSkipped();
         updates.removeAll(skipped.keySet());

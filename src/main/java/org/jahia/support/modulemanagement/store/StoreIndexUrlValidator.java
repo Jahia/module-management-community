@@ -161,7 +161,7 @@ public final class StoreIndexUrlValidator {
     public static void validate(String candidate) throws StoreIndexUrlRejectedException {
         String host = validateSyntax(candidate);
         if (isInternalHostsAllowed()) {
-            logger.warn("Store module index URL '{}' bypasses the egress policy because {} is enabled — "
+            logger.warn("Store URL '{}' bypasses the egress policy because {} is enabled — "
                             + "the module will issue requests to an internal or unencrypted endpoint",
                     candidate.trim(), ALLOW_INTERNAL_HOSTS_PROPERTY);
             return;
@@ -251,7 +251,7 @@ public final class StoreIndexUrlValidator {
         try {
             addresses = InetAddress.getAllByName(host);
         } catch (UnknownHostException e) {
-            throw StoreIndexUrlRejectedException.unresolvable("Store module index URL rejected — the host of '"
+            throw StoreIndexUrlRejectedException.unresolvable("Store URL rejected — the host of '"
                     + url + "' cannot be resolved, so it cannot be vetted.");
         }
         for (InetAddress address : addresses) {
@@ -392,11 +392,11 @@ public final class StoreIndexUrlValidator {
     }
 
     private static StoreIndexUrlRejectedException reject(String reason) {
-        return new StoreIndexUrlRejectedException("Store module index URL rejected — " + reason + ".");
+        return new StoreIndexUrlRejectedException("Store URL rejected — " + reason + ".");
     }
 
     private static StoreIndexUrlRejectedException rejectInternal(String reason) {
-        return new StoreIndexUrlRejectedException("Store module index URL rejected — " + reason
+        return new StoreIndexUrlRejectedException("Store URL rejected — " + reason
                 + ". Set -D" + ALLOW_INTERNAL_HOSTS_PROPERTY + "=true on the JVM if this endpoint is a"
                 + " deliberate internal mirror.");
     }

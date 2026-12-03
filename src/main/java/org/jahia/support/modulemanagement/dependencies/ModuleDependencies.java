@@ -151,6 +151,26 @@ public final class ModuleDependencies {
         return new ModuleDependencies(symbolicName, version, capabilities, requirements);
     }
 
+    /**
+     * The module identities that a JAR which cannot be read provides at a version, with no requirement.
+     *
+     * @return the identities, or null when the version cannot be read as an OSGi version
+     */
+    static ModuleDependencies identities(String symbolicName, String version, Collection<String> moduleIdentifiers) {
+        if (StringUtils.isBlank(version)) {
+            return null;
+        }
+        List<Map<String, Object>> capabilities = new ArrayList<>();
+        try {
+            for (String moduleIdentifier : moduleIdentifiers) {
+                capabilities.add(capability(moduleIdentifier, version));
+            }
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        return new ModuleDependencies(symbolicName, version, capabilities, Collections.emptyList());
+    }
+
     /** Reads the dependencies of an installed bundle from its revision, as the framework resolved it. */
     public static ModuleDependencies fromBundle(Bundle bundle) {
         List<Map<String, Object>> capabilities = new ArrayList<>();

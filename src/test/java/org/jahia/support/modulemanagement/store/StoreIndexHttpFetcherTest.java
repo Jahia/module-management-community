@@ -13,6 +13,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.jar.Attributes;
@@ -300,6 +301,28 @@ public class StoreIndexHttpFetcherTest {
 
         // Assert
         assertEquals("permalink-generator", manifest.getMainAttributes().getValue("Bundle-SymbolicName"));
+    }
+
+    @Test
+    public void refusesAManifestLargerThanTheCap() throws IOException {
+        // Arrange: a random attribute value deflates to far more than the cap
+        byte[] random = new byte[200 * 1024];
+        new Random(7).nextBytes(random);
+        Manifest manifest = new Manifest();
+        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        manifest.getMainAttributes().putValue("Bundle-SymbolicName", "permalink-generator");
+        manifest.getMainAttributes().putValue("X-Padding", Base64.getEncoder().encodeToString(random));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        new JarOutputStream(bytes, manifest).close();
+        serveBytes("/big-manifest.jar", bytes.toByteArray());
+
+        // Act + Assert
+        try {
+            StoreIndexHttpFetcher.fetchManifest(baseUrl + "/big-manifest.jar", url -> { }, 64 * 1024);
+            fail("expected the oversized manifest to be refused");
+        } catch (IOException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("exceeds the maximum allowed size of 65536 bytes"));
+        }
     }
 
     @Test

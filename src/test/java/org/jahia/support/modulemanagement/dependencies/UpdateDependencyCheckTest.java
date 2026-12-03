@@ -73,19 +73,46 @@ public class UpdateDependencyCheckTest {
     }
 
     @Test
-    public void countsAnUncheckedUpdateAsProvidingWhatItsModuleNames() throws IOException {
+    public void countsAnUncheckedUpdateAsProvidingItsModuleAtTheVersionOfItsKey() throws IOException {
         // app-shell 4.0.0 comes from a mvn: coordinate: copy-to-other-languages 4.0.0 must not be skipped for it
         UpdateDependencyCheck check = new UpdateDependencyCheck(url -> module("copy-to-other-languages", "4.0.0", "app-shell=4.0"));
 
-        UpdateDependencyCheck.Outcome outcome = check.check(keys("app-shell/4.0.0", "copy-to-other-languages/4.0.0"),
-                urls("app-shell/4.0.0", "mvn:org.jahia.modules/app-shell/4.0.0",
-                        "copy-to-other-languages/4.0.0", STORE + "copy-to-other-languages-4.0.0.jar"),
+        UpdateDependencyCheck.Outcome outcome = check.check(keys("app-shell/3.3.0 : 4.0.0", "copy-to-other-languages/3.3.0 : 4.0.0"),
+                urls("app-shell/3.3.0 : 4.0.0", "mvn:org.jahia.modules/app-shell/4.0.0",
+                        "copy-to-other-languages/3.3.0 : 4.0.0", STORE + "copy-to-other-languages-4.0.0.jar"),
                 active(module("app-shell", "3.3.0", null), module("copy-to-other-languages", "3.3.0", "app-shell=3.0")));
         Map<String, String> skipped = outcome.getSkipped();
 
         assertTrue(skipped.toString(), skipped.isEmpty());
-        assertTrue(outcome.getUnchecked().get("app-shell/4.0.0").contains("is not an http(s) URL"));
-        assertEquals(Collections.singleton("app-shell/4.0.0"), outcome.getUnchecked().keySet());
+        assertTrue(outcome.getUnchecked().get("app-shell/3.3.0 : 4.0.0").contains("is not an http(s) URL"));
+        assertEquals(Collections.singleton("app-shell/3.3.0 : 4.0.0"), outcome.getUnchecked().keySet());
+    }
+
+    @Test
+    public void skipsAnUpdateThatRequiresAnotherVersionThanAnUncheckedUpdateInstalls() throws IOException {
+        // the bench of 2 Dec: copy-to-other-languages 4.0.0 needs app-shell 4.0, and the unchecked app-shell update installs 3.4.0
+        UpdateDependencyCheck check = new UpdateDependencyCheck(url -> module("copy-to-other-languages", "4.0.0", "app-shell=4.0"));
+
+        UpdateDependencyCheck.Outcome outcome = check.check(keys("app-shell/3.3.0 : 3.4.0", "copy-to-other-languages/3.3.0 : 4.0.0"),
+                urls("app-shell/3.3.0 : 3.4.0", "mvn:org.jahia.modules/app-shell/3.4.0",
+                        "copy-to-other-languages/3.3.0 : 4.0.0", STORE + "copy-to-other-languages-4.0.0.jar"),
+                active(module("app-shell", "3.3.0", null), module("copy-to-other-languages", "3.3.0", "app-shell=3.0")));
+
+        String reason = outcome.getSkipped().get("copy-to-other-languages/3.3.0 : 4.0.0");
+        assertTrue(String.valueOf(reason), reason != null && reason.contains("app-shell"));
+        assertEquals(Collections.singleton("app-shell/3.3.0 : 3.4.0"), outcome.getUnchecked().keySet());
+    }
+
+    @Test
+    public void countsAnUncheckedUpdateWithNoNewVersionAsProvidingWhatItsModuleNames() throws IOException {
+        UpdateDependencyCheck check = new UpdateDependencyCheck(url -> module("copy-to-other-languages", "4.0.0", "app-shell=4.0"));
+
+        UpdateDependencyCheck.Outcome outcome = check.check(keys("app-shell/3.3.0", "copy-to-other-languages/3.3.0 : 4.0.0"),
+                urls("app-shell/3.3.0", "mvn:org.jahia.modules/app-shell/4.0.0",
+                        "copy-to-other-languages/3.3.0 : 4.0.0", STORE + "copy-to-other-languages-4.0.0.jar"),
+                active(module("app-shell", "3.3.0", null), module("copy-to-other-languages", "3.3.0", "app-shell=3.0")));
+
+        assertTrue(outcome.getSkipped().toString(), outcome.getSkipped().isEmpty());
     }
 
     @Test

@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -26,9 +27,11 @@ import static org.jahia.services.modulemanager.Constants.OSGI_CAPABILITY_MODULE_
  * batch with it fails no update; otherwise it stays skipped, with the failure that the batch with it
  * shows.
  * <p>
- * An unchecked update is applied without a check, because its new version cannot be read: a
- * requirement that names its module counts as met, and no update is skipped to keep its previous
- * version working, since that version goes away.
+ * An unchecked update is applied without a check, because its new version cannot be read. After the
+ * batch, its module provides the identities of its previous version at the version that its update
+ * installs, so a requirement of another version is unmet. When that version is unknown, a requirement
+ * that names the module counts as met. No update is skipped to keep the previous version of an
+ * unchecked update working, since that version goes away.
  */
 public final class UpdatePreflight {
 
@@ -73,27 +76,40 @@ public final class UpdatePreflight {
      * @return the updates to apply and the updates to skip
      */
     public static Result check(Map<String, ModuleDependencies> targets, Map<String, ModuleDependencies> active) {
-        return check(targets, active, Collections.emptySet());
+        return check(targets, active, Collections.emptyMap());
     }
 
     /**
-     * @param targets   the version each update would install, by symbolic name
-     * @param active    the active modules before the batch, by symbolic name
-     * @param unchecked the symbolic names of the other updates of the batch, whose new version is unknown
+     * @param targets           the version each update would install, by symbolic name
+     * @param active            the active modules before the batch, by symbolic name
+     * @param uncheckedVersions the version that each other update of the batch installs, whose JAR
+     *                          cannot be read, by symbolic name, or null when its version is unknown
      * @return the updates to apply and the updates to skip
      */
     public static Result check(Map<String, ModuleDependencies> targets, Map<String, ModuleDependencies> active,
-                               Set<String> unchecked) {
+                               Map<String, String> uncheckedVersions) {
         Map<String, ModuleDependencies> sortedTargets = new TreeMap<>(targets);
         Map<String, ModuleDependencies> sortedActive = new TreeMap<>(active);
-        Set<String> uncheckedIdentifiers = identifiers(unchecked, active);
+        Set<String> unchecked = uncheckedVersions.keySet();
+        // the modules after the batch before any checked update applies: an unchecked update replaces its module
+        Map<String, ModuleDependencies> base = new TreeMap<>(active);
+        Set<String> uncheckedIdentifiers = new HashSet<>();
+        uncheckedVersions.forEach((name, version) -> {
+            Set<String> moduleIdentifiers = identifiers(name, active);
+            ModuleDependencies identities = ModuleDependencies.identities(name, version, moduleIdentifiers);
+            if (identities == null) {
+                uncheckedIdentifiers.addAll(moduleIdentifiers);
+            } else {
+                base.put(name, identities);
+            }
+        });
         Map<String, String> skipped = new LinkedHashMap<>();
         String toSkip;
         do {
             toSkip = null;
             Failure induced = null;
             String inducedName = null;
-            Map<String, ModuleDependencies> after = stateAfter(sortedTargets, sortedActive, skipped);
+            Map<String, ModuleDependencies> after = stateAfter(sortedTargets, base, skipped);
             for (Map.Entry<String, ModuleDependencies> target : sortedTargets.entrySet()) {
                 if (skipped.containsKey(target.getKey())) {
                     continue;
@@ -121,7 +137,7 @@ public final class UpdatePreflight {
             appliedAgain = false;
             for (String name : new ArrayList<>(skipped.keySet())) {
                 skipped.remove(name);
-                Failure failure = firstFailure(sortedTargets, sortedActive, skipped, unchecked, uncheckedIdentifiers);
+                Failure failure = firstFailure(sortedTargets, sortedActive, base, skipped, unchecked, uncheckedIdentifiers);
                 if (failure != null) {
                     skipped.put(name, failure.reason);
                 } else {
@@ -135,13 +151,11 @@ public final class UpdatePreflight {
         return new Result(accepted, skipped);
     }
 
-    private static Set<String> identifiers(Set<String> names, Map<String, ModuleDependencies> active) {
-        Set<String> identifiers = new HashSet<>(names);
-        for (String name : names) {
-            ModuleDependencies module = active.get(name);
-            if (module == null) {
-                continue;
-            }
+    private static Set<String> identifiers(String name, Map<String, ModuleDependencies> active) {
+        Set<String> identifiers = new LinkedHashSet<>();
+        identifiers.add(name);
+        ModuleDependencies module = active.get(name);
+        if (module != null) {
             for (Map<String, Object> capability : module.getCapabilities()) {
                 Object identifier = capability.get(OSGI_CAPABILITY_MODULE_DEPENDENCIES_KEY);
                 if (identifier instanceof String) {
@@ -153,9 +167,9 @@ public final class UpdatePreflight {
     }
 
     private static Map<String, ModuleDependencies> stateAfter(Map<String, ModuleDependencies> targets,
-                                                              Map<String, ModuleDependencies> active,
+                                                              Map<String, ModuleDependencies> base,
                                                               Map<String, String> skipped) {
-        Map<String, ModuleDependencies> after = new HashMap<>(active);
+        Map<String, ModuleDependencies> after = new HashMap<>(base);
         targets.forEach((name, target) -> {
             if (!skipped.containsKey(name)) {
                 after.put(name, target);
@@ -165,8 +179,9 @@ public final class UpdatePreflight {
     }
 
     private static Failure firstFailure(Map<String, ModuleDependencies> targets, Map<String, ModuleDependencies> active,
-                                        Map<String, String> skipped, Set<String> unchecked, Set<String> uncheckedIdentifiers) {
-        Map<String, ModuleDependencies> after = stateAfter(targets, active, skipped);
+                                        Map<String, ModuleDependencies> base, Map<String, String> skipped,
+                                        Set<String> unchecked, Set<String> uncheckedIdentifiers) {
+        Map<String, ModuleDependencies> after = stateAfter(targets, base, skipped);
         for (Map.Entry<String, ModuleDependencies> target : targets.entrySet()) {
             if (skipped.containsKey(target.getKey())) {
                 continue;
