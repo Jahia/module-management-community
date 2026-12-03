@@ -58,7 +58,7 @@ public class UpdateDependencyCheckTest {
     @Test
     public void appliesUncheckedAnUpdateWhoseManifestCannotBeRead() throws IOException {
         UpdateDependencyCheck check = new UpdateDependencyCheck(url -> {
-            throw new IOException("refused by the egress policy");
+            throw new UnknownHostException("refused by the egress policy");
         });
 
         UpdateDependencyCheck.Outcome outcome = check.check(keys("permalink-generator/2.0.3"),
@@ -69,6 +69,7 @@ public class UpdateDependencyCheckTest {
         assertTrue(skipped.isEmpty());
         String reason = outcome.getUnchecked().get("permalink-generator/2.0.3");
         assertTrue(String.valueOf(reason), reason != null && reason.contains("refused by the egress policy"));
+        assertTrue(reason, reason.contains("UnknownHostException"));
     }
 
     @Test
@@ -206,18 +207,5 @@ public class UpdateDependencyCheckTest {
                 active(module("permalink-generator", "1.0.4", "default"), module("default", "8.11.0", null))).getSkipped();
 
         assertEquals(keys("permalink-generator/1.0.3", "permalink-generator/1.0.4"), skipped.keySet());
-    }
-
-    @Test
-    public void namesTheErrorOfAnUnreadableManifest() throws IOException {
-        UpdateDependencyCheck check = new UpdateDependencyCheck(url -> {
-            throw new UnknownHostException("store.example");
-        });
-
-        String reason = check.check(keys("permalink-generator/2.0.3"),
-                urls("permalink-generator/2.0.3", STORE + "permalink-generator-2.0.3.jar"), active())
-                .getUnchecked().get("permalink-generator/2.0.3");
-
-        assertTrue(reason, reason.contains("UnknownHostException"));
     }
 }

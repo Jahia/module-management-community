@@ -139,7 +139,7 @@ The module provides a comprehensive GraphQL API under `admin.modulesManagement` 
 **Module Updates:**
 - **`updateModules(jahiaOnly: Boolean, dryRun: Boolean, autostart: Boolean, uninstallPrevious: Boolean, forceUpdateAll: Boolean, onStartup: Boolean, filters: [String]): GqlUpdateModulesResult`**
   - Updates modules; returns the updated modules, the provisioning YAML, in `skipped` each update left out of the YAML, and in `unchecked` each update in the YAML whose dependencies could not be checked, each with its reason
-  - Before it writes the YAML, it reads the manifest of each new version from its `downloadUrl` and leaves out an update when a dependency would be unmet after the batch: a module that the new version requires, or a module that an active module requires from the previous version. An update whose manifest cannot be read goes into the YAML unchecked, and `unchecked` names it with the cause
+  - Before it writes the YAML, it reads the manifest of each new version from its `downloadUrl` and leaves out an update when a dependency would be unmet after the batch: a module that the new version requires, or a module that an active module requires from the previous version. An update whose manifest cannot be read goes into the YAML unchecked
   - `jahiaOnly` (default: true) — updates only Jahia modules if true
   - `dryRun` (default: false) — previews changes without applying
   - `autostart` (default: false) — automatically starts bundles after update
