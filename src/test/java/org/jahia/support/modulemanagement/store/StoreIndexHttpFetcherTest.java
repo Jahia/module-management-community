@@ -5,6 +5,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -13,6 +14,10 @@ import java.net.InetSocketAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.jar.Attributes;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -256,5 +261,66 @@ public class StoreIndexHttpFetcherTest {
 
         // Assert
         assertEquals("hello", new String(read, StandardCharsets.UTF_8));
+    }
+
+    private static byte[] jarWithManifest(String symbolicName, int padding) throws IOException {
+        Manifest manifest = new Manifest();
+        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        manifest.getMainAttributes().putValue("Bundle-SymbolicName", symbolicName);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (JarOutputStream jar = new JarOutputStream(bytes, manifest)) {
+            jar.putNextEntry(new JarEntry("padding.bin"));
+            jar.write(new byte[padding]);
+            jar.closeEntry();
+        }
+        return bytes.toByteArray();
+    }
+
+    private void serveBytes(String path, byte[] payload) {
+        server.createContext(path, exchange -> {
+            exchange.sendResponseHeaders(200, payload.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(payload);
+            }
+        });
+    }
+
+    @Test
+    public void readsTheManifestOfAJarWithoutReadingTheWholeJar() throws IOException {
+        // Arrange: far more bytes than the cap follow the manifest
+        serveBytes("/module.jar", jarWithManifest("permalink-generator", 4 * 1024 * 1024));
+
+        // Act
+        Manifest manifest = StoreIndexHttpFetcher.fetchManifest(baseUrl + "/module.jar", url -> { }, 64 * 1024);
+
+        // Assert
+        assertEquals("permalink-generator", manifest.getMainAttributes().getValue("Bundle-SymbolicName"));
+    }
+
+    @Test
+    public void refusesABodyThatIsNotAJar() {
+        serve("/not-a.jar", 200, "{\"not\": \"a jar\"}", null);
+        try {
+            StoreIndexHttpFetcher.fetchManifest(baseUrl + "/not-a.jar", url -> { }, 64 * 1024);
+            fail("expected a refusal of a body without a manifest");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("No manifest"));
+        }
+    }
+
+    @Test
+    public void revalidatesEachRedirectOfAManifestFetch() {
+        serve("/jar-hop", 302, "", baseUrl + "/blocked.jar");
+        StoreIndexUrlValidator.UrlPolicy policy = url -> {
+            if (url.contains("/blocked")) {
+                throw new StoreIndexUrlRejectedException("policy refused " + url);
+            }
+        };
+        try {
+            StoreIndexHttpFetcher.fetchManifest(baseUrl + "/jar-hop", policy, 64 * 1024);
+            fail("expected the redirect target to be rejected");
+        } catch (IOException e) {
+            assertTrue(e instanceof StoreIndexUrlRejectedException);
+        }
     }
 }

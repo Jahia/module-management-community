@@ -44,6 +44,8 @@ import org.jahia.support.modulemanagement.ExportOptions;
 import org.jahia.support.modulemanagement.ModuleManagementCommunityService;
 import org.jahia.support.modulemanagement.UpdateModulesResult;
 import org.jahia.support.modulemanagement.config.ModuleManagementCommunityConfig;
+import org.jahia.support.modulemanagement.dependencies.ModuleDependencies;
+import org.jahia.support.modulemanagement.dependencies.UpdatePreflight;
 import org.jahia.support.modulemanagement.store.StoreIndexHttpFetcher;
 import org.jahia.support.modulemanagement.store.StoreIndexUrlRejectedException;
 import org.jahia.support.modulemanagement.store.StoreIndexUrlValidator;
@@ -347,6 +349,11 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         // Sort updates to have a deterministic order
         updates = updates.stream().sorted().collect(Collectors.toCollection(LinkedHashSet::new));
         Map<String, String> currentUpdates = updatesSnapshot.get().updates;
+        Map<String, String> skipped = checkDependencies(updates, currentUpdates);
+        updates.removeAll(skipped.keySet());
+        if (updates.isEmpty()) {
+            return new UpdateModulesResult(Collections.emptySet(), null, skipped);
+        }
         StringBuilder sb = new StringBuilder();
         sb.append(YAML_INSTALL_OR_UPGRADE);
         for (String bundleKey : updates) {
@@ -377,7 +384,46 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             logger.info("Dry run mode enabled, not executing provisioning script:\n{}", yamlScript);
         }
 
-        return new UpdateModulesResult(updates, yamlScript);
+        return new UpdateModulesResult(updates, yamlScript, skipped);
+    }
+
+    /**
+     * Reads the manifest of the version each update installs, and returns the updates that
+     * {@link UpdatePreflight} skips, with their reason, by update key.
+     */
+    private Map<String, String> checkDependencies(Set<String> updates, Map<String, String> downloadUrls) {
+        Map<String, String> skipped = new LinkedHashMap<>();
+        Map<String, String> keysByName = new HashMap<>();
+        Map<String, ModuleDependencies> targets = new HashMap<>();
+        for (String updateKey : updates) {
+            String symbolicName = StringUtils.substringBefore(updateKey, "/");
+            String url = downloadUrls.get(updateKey);
+            if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) {
+                // an mvn: coordinate: Jahia resolves it through Maven, which MMC cannot read beforehand
+                continue;
+            }
+            try {
+                targets.put(symbolicName, ModuleDependencies.fromManifest(StoreIndexHttpFetcher.fetchManifest(url)));
+                keysByName.put(symbolicName, updateKey);
+            } catch (IOException | IllegalArgumentException e) {
+                skipped.put(updateKey, "the dependencies of " + symbolicName + " could not be read from " + url
+                        + ": " + e.getMessage());
+            }
+        }
+        if (!targets.isEmpty()) {
+            Map<String, ModuleDependencies> active = new HashMap<>();
+            for (Bundle bundle : bundleContext.getBundles()) {
+                if (bundle.getState() == Bundle.ACTIVE && bundle.getSymbolicName() != null) {
+                    active.put(bundle.getSymbolicName(), ModuleDependencies.fromBundle(bundle));
+                }
+            }
+            UpdatePreflight.check(targets, active).getSkipped()
+                    .forEach((name, reason) -> skipped.put(keysByName.get(name), reason));
+        }
+        if (!skipped.isEmpty()) {
+            logger.warn("Skipping module updates that could not start after the update: {}", skipped);
+        }
+        return skipped;
     }
 
     @Nonnull

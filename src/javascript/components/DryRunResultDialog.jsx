@@ -23,7 +23,7 @@ const writeToClipboard = text => {
     return navigator.clipboard.writeText(text);
 };
 
-export const DryRunResultDialog = ({isOpen, onClose, modules, yamlScript, title}) => {
+export const DryRunResultDialog = ({isOpen, onClose, modules, yamlScript, skipped, title}) => {
     const {t} = useTranslation('module-management-community');
     const [viewMode, setViewMode] = useState('yaml'); // 'yaml' | 'curl'
     const [copyMessage, setCopyMessage] = useState('');
@@ -99,6 +99,20 @@ export const DryRunResultDialog = ({isOpen, onClose, modules, yamlScript, title}
                 </ModalHeader>
 
                 <ModalBody>
+                    {skipped?.length > 0 && (
+                        <div className={styles.skipped} data-testid="dryrun-skipped-updates">
+                            <Typography variant="body" weight="bold">
+                                {t('label.dryRun.dialog.skipped', {count: skipped.length})}
+                            </Typography>
+                            <ul>
+                                {skipped.map(s => (
+                                    <li key={s.module}>
+                                        <Typography variant="body">{s.module}: {s.reason}</Typography>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
                     {(!modules || modules.length === 0) ? (
                         <Typography variant="body">{t('label.dryRun.dialog.noUpdates')}</Typography>
                     ) : (
@@ -181,5 +195,9 @@ DryRunResultDialog.propTypes = {
     onClose: PropTypes.func.isRequired,
     modules: PropTypes.arrayOf(PropTypes.string),
     yamlScript: PropTypes.string,
+    skipped: PropTypes.arrayOf(PropTypes.shape({
+        module: PropTypes.string.isRequired,
+        reason: PropTypes.string.isRequired
+    })),
     title: PropTypes.string
 };

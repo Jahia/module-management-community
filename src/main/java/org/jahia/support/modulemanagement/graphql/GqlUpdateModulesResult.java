@@ -6,7 +6,9 @@ import graphql.annotations.annotationTypes.GraphQLName;
 import graphql.annotations.annotationTypes.GraphQLNonNull;
 import org.jahia.support.modulemanagement.UpdateModulesResult;
 
+import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @GraphQLName("UpdateModulesResult")
 @GraphQLDescription("Result of an updateModules operation")
@@ -32,5 +34,14 @@ public class GqlUpdateModulesResult {
     public String getYamlScript() {
         return result.getYamlScript();
     }
-}
 
+    @GraphQLField
+    @GraphQLNonNull
+    @GraphQLName("skipped")
+    @GraphQLDescription("Updates left out of the script because their module could not start after the update, with the reason")
+    public List<GqlSkippedUpdate> getSkipped() {
+        return result.getSkipped().entrySet().stream()
+                .map(e -> new GqlSkippedUpdate(e.getKey(), e.getValue()))
+                .collect(Collectors.toList());
+    }
+}

@@ -1,0 +1,192 @@
+package org.jahia.support.modulemanagement.dependencies;
+
+import org.apache.commons.lang3.StringUtils;
+import org.jahia.services.modulemanager.models.JahiaDepends;
+import org.jahia.services.modulemanager.util.ModuleUtils;
+import org.osgi.framework.Bundle;
+import org.osgi.framework.Filter;
+import org.osgi.framework.FrameworkUtil;
+import org.osgi.framework.InvalidSyntaxException;
+import org.osgi.framework.Version;
+import org.osgi.framework.wiring.BundleCapability;
+import org.osgi.framework.wiring.BundleRequirement;
+import org.osgi.framework.wiring.BundleRevision;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.jar.Attributes;
+import java.util.jar.Manifest;
+
+import static org.jahia.services.modulemanager.Constants.ATTR_NAME_BUNDLE_NAME;
+import static org.jahia.services.modulemanager.Constants.ATTR_NAME_BUNDLE_SYMBOLIC_NAME;
+import static org.jahia.services.modulemanager.Constants.ATTR_NAME_BUNDLE_VERSION;
+import static org.jahia.services.modulemanager.Constants.ATTR_NAME_JAHIA_DEPENDS;
+import static org.jahia.services.modulemanager.Constants.ATTR_NAME_PROVIDE_CAPABILITY;
+import static org.jahia.services.modulemanager.Constants.ATTR_NAME_REQUIRE_CAPABILITY;
+import static org.jahia.services.modulemanager.Constants.OSGI_CAPABILITY_MODULE_DEPENDENCIES;
+import static org.jahia.services.modulemanager.Constants.OSGI_CAPABILITY_MODULE_DEPENDENCIES_KEY;
+import static org.jahia.services.modulemanager.Constants.OSGI_CAPABILITY_MODULE_DEPENDENCIES_VERSION_KEY;
+
+/**
+ * The module identities a module provides and the module dependencies it requires, in the
+ * {@code com.jahia.modules.dependencies} namespace that Jahia resolves {@code Jahia-Depends} with.
+ */
+public final class ModuleDependencies {
+
+    /** Jahia drops these entries of {@code Jahia-Depends} when it installs a module. */
+    private static final Collection<String> DEPENDENCIES_JAHIA_REMOVES = Collections.singletonList("jaxrs-osgi-extender");
+
+    private static final String FILTER_DIRECTIVE = "filter";
+    private static final String RESOLUTION_DIRECTIVE = "resolution";
+    private static final String RESOLUTION_OPTIONAL = "optional";
+
+    private final String symbolicName;
+    private final String version;
+    private final List<Map<String, Object>> capabilities;
+    private final List<Requirement> requirements;
+
+    /** One required module dependency: an OSGi filter over the attributes of a capability. */
+    public static final class Requirement {
+        private final String filterText;
+        private final Filter filter;
+        private final boolean optional;
+
+        Requirement(String filterText, boolean optional) throws InvalidSyntaxException {
+            this.filterText = filterText;
+            this.filter = FrameworkUtil.createFilter(filterText);
+            this.optional = optional;
+        }
+
+        public boolean isOptional() {
+            return optional;
+        }
+
+        public boolean isSatisfiedBy(Map<String, Object> capability) {
+            return filter.matches(capability);
+        }
+
+        @Override
+        public String toString() {
+            return filterText;
+        }
+    }
+
+    ModuleDependencies(String symbolicName, String version, List<Map<String, Object>> capabilities, List<Requirement> requirements) {
+        this.symbolicName = symbolicName;
+        this.version = version;
+        this.capabilities = Collections.unmodifiableList(capabilities);
+        this.requirements = Collections.unmodifiableList(requirements);
+    }
+
+    /**
+     * Reads the dependencies of a module JAR that is not installed yet, as Jahia will see them once
+     * it installs the JAR: the declared capabilities and requirements, plus those Jahia derives from
+     * the symbolic name, the {@code Bundle-Name} and {@code Jahia-Depends} when the JAR lacks them.
+     *
+     * @throws IllegalArgumentException when a header cannot be parsed
+     */
+    public static ModuleDependencies fromManifest(Manifest manifest) {
+        Attributes attributes = manifest.getMainAttributes();
+        String symbolicName = StringUtils.substringBefore(StringUtils.defaultString(attributes.getValue(ATTR_NAME_BUNDLE_SYMBOLIC_NAME)), ";").trim();
+        String version = StringUtils.defaultString(attributes.getValue(ATTR_NAME_BUNDLE_VERSION)).trim();
+        List<Map<String, Object>> capabilities = new ArrayList<>();
+        List<Requirement> requirements = new ArrayList<>();
+        try {
+            for (OsgiHeader.Clause clause : OsgiHeader.parse(attributes.getValue(ATTR_NAME_PROVIDE_CAPABILITY))) {
+                if (OSGI_CAPABILITY_MODULE_DEPENDENCIES.equals(clause.getNamespace())) {
+                    capabilities.add(clause.getAttributes());
+                }
+            }
+            for (OsgiHeader.Clause clause : OsgiHeader.parse(attributes.getValue(ATTR_NAME_REQUIRE_CAPABILITY))) {
+                if (OSGI_CAPABILITY_MODULE_DEPENDENCIES.equals(clause.getNamespace())
+                        && clause.getDirectives().containsKey(FILTER_DIRECTIVE)) {
+                    requirements.add(new Requirement(clause.getDirectives().get(FILTER_DIRECTIVE),
+                            RESOLUTION_OPTIONAL.equals(clause.getDirectives().get(RESOLUTION_DIRECTIVE))));
+                }
+            }
+            if (ModuleUtils.requiresTransformation(attributes)) {
+                addDerivedCapabilities(symbolicName, version, attributes.getValue(ATTR_NAME_BUNDLE_NAME), capabilities);
+                addDerivedRequirements(attributes.getValue(ATTR_NAME_JAHIA_DEPENDS), requirements);
+            }
+        } catch (InvalidSyntaxException | RuntimeException e) {
+            throw new IllegalArgumentException("Cannot read the module dependencies of " + symbolicName + " " + version
+                    + ": " + e.getMessage(), e);
+        }
+        return new ModuleDependencies(symbolicName, version, capabilities, requirements);
+    }
+
+    /** Reads the dependencies of an installed bundle from its revision, as the framework resolved it. */
+    public static ModuleDependencies fromBundle(Bundle bundle) {
+        List<Map<String, Object>> capabilities = new ArrayList<>();
+        List<Requirement> requirements = new ArrayList<>();
+        BundleRevision revision = bundle.adapt(BundleRevision.class);
+        if (revision != null) {
+            for (BundleCapability capability : revision.getDeclaredCapabilities(OSGI_CAPABILITY_MODULE_DEPENDENCIES)) {
+                capabilities.add(capability.getAttributes());
+            }
+            for (BundleRequirement requirement : revision.getDeclaredRequirements(OSGI_CAPABILITY_MODULE_DEPENDENCIES)) {
+                String filter = requirement.getDirectives().get(FILTER_DIRECTIVE);
+                if (filter == null) {
+                    continue;
+                }
+                try {
+                    requirements.add(new Requirement(filter,
+                            RESOLUTION_OPTIONAL.equals(requirement.getDirectives().get(RESOLUTION_DIRECTIVE))));
+                } catch (InvalidSyntaxException e) {
+                    // the framework resolved this bundle, so its filter parsed there: never reached
+                    throw new IllegalStateException(e);
+                }
+            }
+        }
+        return new ModuleDependencies(bundle.getSymbolicName(), bundle.getVersion().toString(), capabilities, requirements);
+    }
+
+    private static void addDerivedCapabilities(String symbolicName, String version, String bundleName, List<Map<String, Object>> capabilities) {
+        capabilities.add(capability(symbolicName, version));
+        if (StringUtils.isNotEmpty(bundleName)) {
+            capabilities.add(capability(bundleName, version));
+        }
+    }
+
+    private static Map<String, Object> capability(String moduleIdentifier, String version) {
+        Map<String, Object> capability = new HashMap<>();
+        capability.put(OSGI_CAPABILITY_MODULE_DEPENDENCIES_KEY, moduleIdentifier);
+        if (StringUtils.isNotEmpty(version)) {
+            capability.put(OSGI_CAPABILITY_MODULE_DEPENDENCIES_VERSION_KEY, Version.parseVersion(JahiaDepends.toOsgiVersion(version)));
+        }
+        return capability;
+    }
+
+    private static void addDerivedRequirements(String jahiaDepends, List<Requirement> requirements) throws InvalidSyntaxException {
+        if (StringUtils.isBlank(jahiaDepends)) {
+            return;
+        }
+        for (String dependency : ModuleUtils.toDependsArray(jahiaDepends)) {
+            JahiaDepends depends = JahiaDepends.parse(dependency.trim());
+            if (depends.getModuleName().isEmpty() || DEPENDENCIES_JAHIA_REMOVES.contains(depends.getModuleName())) {
+                continue;
+            }
+            requirements.add(new Requirement(depends.toFilterString(), depends.isOptional()));
+        }
+    }
+
+    public String getSymbolicName() {
+        return symbolicName;
+    }
+
+    public String getVersion() {
+        return version;
+    }
+
+    public List<Map<String, Object>> getCapabilities() {
+        return capabilities;
+    }
+
+    public List<Requirement> getRequirements() {
+        return requirements;
+    }
+}

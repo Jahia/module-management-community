@@ -41,7 +41,7 @@ const UPDATE_MODULES_MUTATION = gql`mutation (
             jahiaOnly: true, filters: $filter,
             dryRun: $dryRun, autostart: $autostart,
             uninstallPrevious: $uninstall, onStartup: $onStartup
-        ) { modules yamlScript }
+        ) { modules yamlScript skipped { module reason } }
     }}
 }`;
 
@@ -267,9 +267,20 @@ const ModuleManagementCommunityApp = () => {
             const updateResult = result?.data?.admin?.modulesManagement?.updateModules;
             const updatedModules = updateResult?.modules ?? [];
             const yamlScript = updateResult?.yamlScript;
+            const skipped = updateResult?.skipped ?? [];
 
-            if (preferences.dryRun && yamlScript) {
-                setDryRunResult({modules: Array.from(updatedModules), yamlScript});
+            if (preferences.dryRun && (yamlScript || skipped.length > 0)) {
+                setDryRunResult({modules: Array.from(updatedModules), yamlScript, skipped});
+            } else if (skipped.length > 0) {
+                notify(
+                    t('label.updateSkipped', {
+                        count: skipped.length,
+                        modules: skipped.map(s => s.module).join(', '),
+                        interpolation: {escapeValue: false}
+                    }),
+                    ['closeButton']
+                );
+                await refreshAll();
             } else {
                 notify(
                     expandedFilter.length > 0 ?
@@ -439,6 +450,7 @@ const ModuleManagementCommunityApp = () => {
                 <DryRunResultDialog isOpen={Boolean(dryRunResult)}
                                     modules={dryRunResult?.modules}
                                     yamlScript={dryRunResult?.yamlScript}
+                                    skipped={dryRunResult?.skipped}
                                     onClose={() => setDryRunResult(null)}/>
                 <InstallFromStoreDialog
                     isOpen={isInstallFromStoreOpen}
