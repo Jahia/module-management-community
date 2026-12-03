@@ -3,6 +3,7 @@ package org.jahia.support.modulemanagement.dependencies;
 import org.junit.Test;
 
 import java.io.IOException;
+import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
@@ -177,7 +178,14 @@ public class UpdateDependencyCheckTest {
 
     @Test
     public void stopsWhenTheThreadIsInterrupted() {
-        UpdateDependencyCheck check = new UpdateDependencyCheck(url -> module("permalink-generator", "2.0.3", "default"));
+        UpdateDependencyCheck check = new UpdateDependencyCheck(url -> {
+            try {
+                Thread.sleep(10_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return module("permalink-generator", "2.0.3", "default");
+        });
         Thread.currentThread().interrupt();
         try {
             check.check(keys("permalink-generator/2.0.3"),
@@ -186,5 +194,30 @@ public class UpdateDependencyCheckTest {
         } catch (IOException expected) {
             assertTrue("the interrupt flag is restored", Thread.interrupted());
         }
+    }
+
+    @Test
+    public void skipsEveryUpdateKeyOfOneModule() throws IOException {
+        UpdateDependencyCheck check = new UpdateDependencyCheck(url -> module("permalink-generator", "2.0.3", "seo"));
+        String jar = STORE + "permalink-generator-2.0.3.jar";
+
+        Map<String, String> skipped = check.check(keys("permalink-generator/1.0.3", "permalink-generator/1.0.4"),
+                urls("permalink-generator/1.0.3", jar, "permalink-generator/1.0.4", jar),
+                active(module("permalink-generator", "1.0.4", "default"), module("default", "8.11.0", null))).getSkipped();
+
+        assertEquals(keys("permalink-generator/1.0.3", "permalink-generator/1.0.4"), skipped.keySet());
+    }
+
+    @Test
+    public void namesTheErrorOfAnUnreadableManifest() throws IOException {
+        UpdateDependencyCheck check = new UpdateDependencyCheck(url -> {
+            throw new UnknownHostException("store.example");
+        });
+
+        String reason = check.check(keys("permalink-generator/2.0.3"),
+                urls("permalink-generator/2.0.3", STORE + "permalink-generator-2.0.3.jar"), active())
+                .getUnchecked().get("permalink-generator/2.0.3");
+
+        assertTrue(reason, reason.contains("UnknownHostException"));
     }
 }

@@ -86,16 +86,18 @@ public final class UpdateDependencyCheck {
      * @param downloadUrls the URL of the JAR each update installs, by update key
      * @param active       the active modules, by symbolic name
      * @return the updates to skip and the updates applied unchecked, each with its reason, by update key
-     * @throws IOException when the thread is interrupted, so that no script is built on a partial check
+     * @throws IOException           when the thread is interrupted, so that no script is built on a partial check
+     * @throws IllegalStateException when reading a manifest fails with an error that is not a read error
      */
     public Outcome check(Set<String> updates, Map<String, String> downloadUrls,
                          Map<String, ModuleDependencies> active) throws IOException {
-        Map<String, String> keysByName = new HashMap<>();
+        // two installed versions of one module give two update keys of one target
+        Map<String, List<String>> keysByName = new HashMap<>();
         Map<String, String> urlsByName = new LinkedHashMap<>();
         for (String updateKey : updates) {
             String symbolicName = StringUtils.substringBefore(updateKey, "/");
-            keysByName.put(symbolicName, updateKey);
-            urlsByName.put(symbolicName, downloadUrls.get(updateKey));
+            keysByName.computeIfAbsent(symbolicName, name -> new ArrayList<>()).add(updateKey);
+            urlsByName.putIfAbsent(symbolicName, downloadUrls.get(updateKey));
         }
         Map<String, String> uncheckedByName = new TreeMap<>();
         Map<String, ModuleDependencies> targets = read(urlsByName, uncheckedByName);
@@ -103,10 +105,10 @@ public final class UpdateDependencyCheck {
         Map<String, String> skipped = new LinkedHashMap<>();
         if (!targets.isEmpty()) {
             UpdatePreflight.check(targets, active, uncheckedByName.keySet()).getSkipped()
-                    .forEach((name, reason) -> skipped.put(keysByName.get(name), reason));
+                    .forEach((name, reason) -> keysByName.get(name).forEach(key -> skipped.put(key, reason)));
         }
         Map<String, String> unchecked = new LinkedHashMap<>();
-        uncheckedByName.forEach((name, reason) -> unchecked.put(keysByName.get(name), reason));
+        uncheckedByName.forEach((name, reason) -> keysByName.get(name).forEach(key -> unchecked.put(key, reason)));
         return new Outcome(skipped, unchecked);
     }
 
@@ -135,7 +137,7 @@ public final class UpdateDependencyCheck {
 
     private void fetch(Map<String, Callable<ModuleDependencies>> fetches, Map<String, String> urlsByName,
                        Map<String, ModuleDependencies> targets, Map<String, String> unchecked) throws IOException {
-        // a fetch past the deadline ends on the connect and read timeouts of the fetcher, as an interrupt cannot stop a socket read
+        // an interrupt cannot stop a socket read: a fetch past the deadline goes on in its daemon thread until a read times out
         ExecutorService executor = Executors.newFixedThreadPool(Math.min(MAX_PARALLEL_FETCHES, fetches.size()), task -> {
             Thread thread = new Thread(task, "module-management-community-manifest-fetch");
             thread.setDaemon(true);
@@ -161,7 +163,7 @@ public final class UpdateDependencyCheck {
                     }
                     logger.debug("Cannot read the manifest of {}", url, cause);
                     unchecked.put(name, "the dependencies of " + name + " were not checked: cannot read the manifest of "
-                            + url + ": " + cause.getMessage());
+                            + url + ": " + cause);
                 }
             }
         } catch (InterruptedException e) {

@@ -118,13 +118,13 @@ public class UpdatePreflightTest {
 
     @Test
     public void findsTheOwnFailureOfAnUpdateBehindAnInducedOne() {
-        // bbb 2.0 fails on aaa=[1,2) only because aaa is updated too, but missing-module fails it on its own
+        // aaa 2.0 fails on bbb=[1,2) only because bbb is updated too, but missing-module fails it on its own
         UpdatePreflight.Result result = UpdatePreflight.check(
-                modules(module("aaa", "2.0.0", "bbb=[1,2)"), module("bbb", "2.0.0", "aaa=[1,2),missing-module")),
+                modules(module("aaa", "2.0.0", "bbb=[1,2),missing-module"), module("bbb", "2.0.0", "aaa=[1,2)")),
                 modules(module("aaa", "1.0.0", null), module("bbb", "1.5.0", null)));
 
-        assertEquals(Collections.singleton("aaa"), result.getAccepted());
-        assertTrue(result.getSkipped().get("bbb"), result.getSkipped().get("bbb").contains("missing-module"));
+        assertEquals(Collections.singleton("bbb"), result.getAccepted());
+        assertTrue(result.getSkipped().get("aaa"), result.getSkipped().get("aaa").contains("missing-module"));
     }
 
     @Test
@@ -146,6 +146,17 @@ public class UpdatePreflightTest {
 
         assertEquals(1, result.getAccepted().size());
         assertEquals(1, result.getSkipped().size());
+    }
+
+    @Test
+    public void givesTheCauseThatKeepsAnUpdateSkippedAfterTheOthersApplyAgain() {
+        // bbb 2.0 is first skipped for breaking aaa 1.0, but aaa 2.0 applies again: aaa 2.0 is what bbb 2.0 breaks
+        UpdatePreflight.Result result = UpdatePreflight.check(
+                modules(module("aaa", "2.0.0", "bbb=[1,2)"), module("bbb", "2.0.0", null)),
+                modules(module("aaa", "1.0.0", "bbb=[1,2)"), module("bbb", "1.5.0", null)));
+
+        assertEquals(Collections.singleton("aaa"), result.getAccepted());
+        assertTrue(result.getSkipped().get("bbb"), result.getSkipped().get("bbb").startsWith("aaa 2.0.0 requires"));
     }
 
     @Test

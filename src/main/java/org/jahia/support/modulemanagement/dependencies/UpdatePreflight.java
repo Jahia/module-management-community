@@ -22,8 +22,9 @@ import static org.jahia.services.modulemanager.Constants.OSGI_CAPABILITY_MODULE_
  * </ul>
  * A skipped update keeps its module on its current version, which can in turn skip another update.
  * An update that fails on its own goes first. An update that fails only because another update of the
- * batch changes a module goes last, and each skipped update is applied again once the batch without
- * it fails no update.
+ * batch changes a module goes last. Then each skipped update is tried again, and applied when the
+ * batch with it fails no update; otherwise it stays skipped, with the failure that the batch with it
+ * shows.
  * <p>
  * An unchecked update is applied without a check, because its new version cannot be read: a
  * requirement that names its module counts as met, and no update is skipped to keep its previous
@@ -119,9 +120,10 @@ public final class UpdatePreflight {
         do {
             appliedAgain = false;
             for (String name : new ArrayList<>(skipped.keySet())) {
-                String reason = skipped.remove(name);
-                if (anyFailure(sortedTargets, sortedActive, skipped, unchecked, uncheckedIdentifiers)) {
-                    skipped.put(name, reason);
+                skipped.remove(name);
+                Failure failure = firstFailure(sortedTargets, sortedActive, skipped, unchecked, uncheckedIdentifiers);
+                if (failure != null) {
+                    skipped.put(name, failure.reason);
                 } else {
                     appliedAgain = true;
                 }
@@ -162,16 +164,20 @@ public final class UpdatePreflight {
         return after;
     }
 
-    private static boolean anyFailure(Map<String, ModuleDependencies> targets, Map<String, ModuleDependencies> active,
-                                      Map<String, String> skipped, Set<String> unchecked, Set<String> uncheckedIdentifiers) {
+    private static Failure firstFailure(Map<String, ModuleDependencies> targets, Map<String, ModuleDependencies> active,
+                                        Map<String, String> skipped, Set<String> unchecked, Set<String> uncheckedIdentifiers) {
         Map<String, ModuleDependencies> after = stateAfter(targets, active, skipped);
         for (Map.Entry<String, ModuleDependencies> target : targets.entrySet()) {
-            if (!skipped.containsKey(target.getKey()) && failureOf(target.getKey(), target.getValue(), targets, active,
-                    skipped, after, unchecked, uncheckedIdentifiers) != null) {
-                return true;
+            if (skipped.containsKey(target.getKey())) {
+                continue;
+            }
+            Failure failure = failureOf(target.getKey(), target.getValue(), targets, active, skipped, after, unchecked,
+                    uncheckedIdentifiers);
+            if (failure != null) {
+                return failure;
             }
         }
-        return false;
+        return null;
     }
 
     // a failure of the update itself comes before a failure that another update of the batch induces
