@@ -30,7 +30,7 @@ import static org.jahia.services.modulemanager.Constants.OSGI_CAPABILITY_MODULE_
  * An unchecked update is applied without a check, because its new version cannot be read. After the
  * batch, its module provides the identities of its previous version at the version that its update
  * installs, so a requirement of another version is unmet. When that version is unknown, a requirement
- * that names the module counts as met. No update is skipped to keep the previous version of an
+ * that names the module counts as met, and the update that requires it is reported unchecked. No update is skipped to keep the previous version of an
  * unchecked update working, since that version goes away.
  */
 public final class UpdatePreflight {
@@ -43,10 +43,12 @@ public final class UpdatePreflight {
     public static final class Result {
         private final Set<String> accepted;
         private final Map<String, String> skipped;
+        private final Map<String, String> unchecked;
 
-        Result(Set<String> accepted, Map<String, String> skipped) {
+        Result(Set<String> accepted, Map<String, String> skipped, Map<String, String> unchecked) {
             this.accepted = Collections.unmodifiableSet(accepted);
             this.skipped = Collections.unmodifiableMap(skipped);
+            this.unchecked = Collections.unmodifiableMap(unchecked);
         }
 
         /** The symbolic names of the modules whose update can be applied, sorted. */
@@ -57,6 +59,14 @@ public final class UpdatePreflight {
         /** The reason each skipped update is skipped, by symbolic name. */
         public Map<String, String> getSkipped() {
             return skipped;
+        }
+
+        /**
+         * The reason each accepted update is not fully checked, by symbolic name: it requires a module
+         * whose update installs an unknown version.
+         */
+        public Map<String, String> getUnchecked() {
+            return unchecked;
         }
     }
 
@@ -148,7 +158,24 @@ public final class UpdatePreflight {
 
         Set<String> accepted = new TreeSet<>(sortedTargets.keySet());
         accepted.removeAll(skipped.keySet());
-        return new Result(accepted, skipped);
+        return new Result(accepted, skipped, assumedMet(accepted, sortedTargets, uncheckedIdentifiers));
+    }
+
+    private static Map<String, String> assumedMet(Set<String> accepted, Map<String, ModuleDependencies> targets,
+                                                  Set<String> uncheckedIdentifiers) {
+        Map<String, String> assumed = new TreeMap<>();
+        for (String name : accepted) {
+            ModuleDependencies target = targets.get(name);
+            for (ModuleDependencies.Requirement requirement : target.getRequirements()) {
+                if (!requirement.isOptional() && requirement.namesAnyModule(uncheckedIdentifiers)) {
+                    assumed.put(name, String.format("the dependencies of %s were not checked: %s %s requires %s,"
+                                    + " which an update of unknown version installs",
+                            name, target.getSymbolicName(), target.getVersion(), requirement));
+                    break;
+                }
+            }
+        }
+        return assumed;
     }
 
     private static Set<String> identifiers(String name, Map<String, ModuleDependencies> active) {

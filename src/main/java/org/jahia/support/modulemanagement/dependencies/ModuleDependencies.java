@@ -14,6 +14,8 @@ import org.osgi.framework.Version;
 import org.osgi.framework.wiring.BundleCapability;
 import org.osgi.framework.wiring.BundleRequirement;
 import org.osgi.framework.wiring.BundleRevision;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -41,6 +43,8 @@ import static org.jahia.services.modulemanager.Constants.OSGI_CAPABILITY_MODULE_
  * {@code com.jahia.modules.dependencies} namespace that Jahia resolves {@code Jahia-Depends} with.
  */
 public final class ModuleDependencies {
+
+    private static final Logger logger = LoggerFactory.getLogger(ModuleDependencies.class);
 
     /** Jahia drops these entries of {@code Jahia-Depends} when it installs a module. */
     private static final Collection<String> DEPENDENCIES_JAHIA_REMOVES = Collections.singletonList("jaxrs-osgi-extender");
@@ -166,6 +170,8 @@ public final class ModuleDependencies {
                 capabilities.add(capability(moduleIdentifier, version));
             }
         } catch (IllegalArgumentException e) {
+            logger.warn("Cannot read the version {} that the update of {} installs, so a requirement of {} counts as met: {}",
+                    version, symbolicName, symbolicName, e.getMessage());
             return null;
         }
         return new ModuleDependencies(symbolicName, version, capabilities, Collections.emptyList());

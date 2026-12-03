@@ -27,6 +27,7 @@ import java.util.concurrent.TimeUnit;
  * version each update installs. An update whose manifest cannot be read is applied unchecked and
  * reported with its cause: a URL that is not http(s), such as an {@code mvn:} coordinate, a URL that
  * the egress policy refuses, a transport error, a manifest that cannot be parsed, or the deadline.
+ * An update that requires the module of such an update, whose version is unknown, is reported too.
  */
 public final class UpdateDependencyCheck {
 
@@ -108,9 +109,11 @@ public final class UpdateDependencyCheck {
         if (!targets.isEmpty()) {
             Map<String, String> uncheckedVersions = new HashMap<>();
             uncheckedByName.keySet().forEach(name -> uncheckedVersions.put(name, versionsByName.get(name)));
-            UpdatePreflight.check(targets, active, uncheckedVersions).getSkipped()
-                    .forEach((name, reason) -> keysByName.get(name).forEach(key -> skipped.put(key, reason)));
+            UpdatePreflight.Result preflight = UpdatePreflight.check(targets, active, uncheckedVersions);
+            preflight.getSkipped().forEach((name, reason) -> keysByName.get(name).forEach(key -> skipped.put(key, reason)));
+            uncheckedByName.putAll(preflight.getUnchecked());
         }
+        uncheckedByName.forEach((name, reason) -> logger.warn("Unchecked update of {}: {}", name, reason));
         Map<String, String> unchecked = new LinkedHashMap<>();
         uncheckedByName.forEach((name, reason) -> keysByName.get(name).forEach(key -> unchecked.put(key, reason)));
         return new Outcome(skipped, unchecked);
@@ -135,7 +138,6 @@ public final class UpdateDependencyCheck {
         if (!fetches.isEmpty()) {
             fetch(fetches, urlsByName, targets, unchecked);
         }
-        unchecked.forEach((name, reason) -> logger.warn("Applying the update of {} unchecked: {}", name, reason));
         return targets;
     }
 

@@ -2,8 +2,10 @@ package org.jahia.support.modulemanagement.dependencies;
 
 import org.junit.Test;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
@@ -12,6 +14,7 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.jar.Manifest;
 
 import static org.jahia.support.modulemanagement.dependencies.UpdatePreflightTest.module;
 import static org.junit.Assert.assertEquals;
@@ -116,6 +119,22 @@ public class UpdateDependencyCheckTest {
                 active(module("app-shell", "3.3.0", null), module("copy-to-other-languages", "3.3.0", "app-shell=3.0")));
 
         assertTrue(outcome.getSkipped().toString(), outcome.getSkipped().isEmpty());
+        String reason = outcome.getUnchecked().get("copy-to-other-languages/3.3.0 : 4.0.0");
+        assertTrue(String.valueOf(reason), reason != null && reason.contains("an update of unknown version"));
+    }
+
+    @Test
+    public void reportsUncheckedAnUpdateThatRequiresAModuleWhoseNewVersionCannotBeParsed() throws IOException {
+        // Jahia cleans almost any version into an OSGi one, but a component past an int fails
+        UpdateDependencyCheck check = new UpdateDependencyCheck(url -> module("copy-to-other-languages", "4.0.0", "app-shell=4.0"));
+
+        UpdateDependencyCheck.Outcome outcome = check.check(keys("app-shell/3.3.0 : 4.99999999999", "copy-to-other-languages/3.3.0 : 4.0.0"),
+                urls("app-shell/3.3.0 : 4.99999999999", "mvn:org.jahia.modules/app-shell/4.99999999999",
+                        "copy-to-other-languages/3.3.0 : 4.0.0", STORE + "copy-to-other-languages-4.0.0.jar"),
+                active(module("app-shell", "3.3.0", null), module("copy-to-other-languages", "3.3.0", "app-shell=3.0")));
+
+        assertTrue(outcome.getSkipped().toString(), outcome.getSkipped().isEmpty());
+        assertEquals(keys("app-shell/3.3.0 : 4.99999999999", "copy-to-other-languages/3.3.0 : 4.0.0"), outcome.getUnchecked().keySet());
     }
 
     @Test
@@ -134,6 +153,25 @@ public class UpdateDependencyCheckTest {
         Map<String, String> skipped = outcome.getSkipped();
 
         assertTrue(skipped.toString(), skipped.isEmpty());
+    }
+
+    @Test
+    public void appliesUncheckedAnUpdateWhoseManifestCannotBeParsed() throws IOException {
+        UpdateDependencyCheck check = new UpdateDependencyCheck(url -> ModuleDependencies.fromManifest(new Manifest(
+                new ByteArrayInputStream(("Manifest-Version: 1.0\n"
+                        + "Bundle-SymbolicName: permalink-generator\n"
+                        + "Bundle-Version: 2.0.3\n"
+                        + "Provide-Capability: com.jahia.modules.dependencies;moduleIdentifier=permalink-generator;build:Long=abc,"
+                        + "com.jahia.server.version;version:Version=\"8.2\"\n"
+                        + "\n").getBytes(StandardCharsets.UTF_8)))));
+
+        UpdateDependencyCheck.Outcome outcome = check.check(keys("permalink-generator/2.0.3"),
+                urls("permalink-generator/2.0.3", STORE + "permalink-generator-2.0.3.jar"),
+                active(module("permalink-generator", "1.0.4", "default")));
+
+        assertTrue(outcome.getSkipped().toString(), outcome.getSkipped().isEmpty());
+        String reason = outcome.getUnchecked().get("permalink-generator/2.0.3");
+        assertTrue(String.valueOf(reason), reason != null && reason.contains("Cannot read the module dependencies of permalink-generator"));
     }
 
     @Test
