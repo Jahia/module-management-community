@@ -13,8 +13,8 @@ import java.util.jar.JarInputStream;
 import java.util.jar.Manifest;
 
 /**
- * Fetches the store module catalogue JSON under the egress policy of {@link StoreIndexUrlValidator}
- * (JAHIA-SEC-271, CWE-918).
+ * Fetches the store module catalogue JSON, and the manifest of a module JAR at a catalogue
+ * {@code downloadUrl}, under the egress policy of {@link StoreIndexUrlValidator} (JAHIA-SEC-271, CWE-918).
  *
  * <p>Validating only the configured URL would leave the control trivially bypassable: an allowed
  * https host can answer {@code 302 Location: http://169.254.169.254/...} and

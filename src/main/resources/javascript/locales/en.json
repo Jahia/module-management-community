@@ -316,13 +316,14 @@
     "updateAllError": "An error occurred while updating all modules",
     "updateAllSuccess": "All modules have been updated successfully",
     "updateAllSuccessWithFilter": "Modules {{modules}} have been updated successfully",
-    "updateSkipped": "{{count}} update(s) skipped, as the module could not start after the update: {{modules}}. Run a dry run to see why.",
+    "updateSkipped": "{{count}} update(s) skipped, as a dependency would be unmet after the update: {{reasons}}",
     "dryRun": {
       "dialog": {
         "copy": "Copy YAML",
         "download": "Download .yaml",
         "noUpdates": "No modules require updates.",
-        "skipped": "{{count}} update(s) skipped, as the module could not start after the update",
+        "skipped": "{{count}} update(s) skipped, as a dependency would be unmet after the update",
+        "noApplicableUpdates": "No update can be applied.",
         "title": "Dry run — Update preview",
         "subtitle": "{{count}} module(s) would be updated",
         "downloadSh": "Download .sh",

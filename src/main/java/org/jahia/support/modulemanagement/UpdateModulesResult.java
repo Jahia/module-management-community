@@ -1,13 +1,14 @@
 package org.jahia.support.modulemanagement;
 
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * Result of an updateModules operation, containing both the list of affected modules
- * and the generated provisioning YAML script (always populated, both in dry-run and live modes),
- * and the updates skipped because their module could not start after the update.
+ * Result of an updateModules operation: the updates in the provisioning YAML script, the script,
+ * which is null when no update goes in it, and the updates left out of the script because a
+ * dependency would be unmet after the batch, with their reason.
  */
 public class UpdateModulesResult {
 
@@ -22,7 +23,7 @@ public class UpdateModulesResult {
     public UpdateModulesResult(Set<String> modules, String yamlScript, Map<String, String> skipped) {
         this.modules = modules;
         this.yamlScript = yamlScript;
-        this.skipped = skipped;
+        this.skipped = skipped == null ? Collections.emptyMap() : Collections.unmodifiableMap(new LinkedHashMap<>(skipped));
     }
 
     public Set<String> getModules() {

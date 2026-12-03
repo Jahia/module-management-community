@@ -4,6 +4,10 @@ mutation UpdateModulesDryRun($jahiaOnly: Boolean, $dryRun: Boolean) {
             updateModules(jahiaOnly: $jahiaOnly, dryRun: $dryRun) {
                 modules
                 yamlScript
+                skipped {
+                    module
+                    reason
+                }
             }
         }
     }

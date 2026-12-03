@@ -45,7 +45,7 @@ import org.jahia.support.modulemanagement.ModuleManagementCommunityService;
 import org.jahia.support.modulemanagement.UpdateModulesResult;
 import org.jahia.support.modulemanagement.config.ModuleManagementCommunityConfig;
 import org.jahia.support.modulemanagement.dependencies.ModuleDependencies;
-import org.jahia.support.modulemanagement.dependencies.UpdatePreflight;
+import org.jahia.support.modulemanagement.dependencies.UpdateDependencyCheck;
 import org.jahia.support.modulemanagement.store.StoreIndexHttpFetcher;
 import org.jahia.support.modulemanagement.store.StoreIndexUrlRejectedException;
 import org.jahia.support.modulemanagement.store.StoreIndexUrlValidator;
@@ -231,6 +231,8 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     private static final UpdatesSnapshot EMPTY_SNAPSHOT = new UpdatesSnapshot(null, null);
 
     private final AtomicReference<UpdatesSnapshot> updatesSnapshot = new AtomicReference<>(EMPTY_SNAPSHOT);
+    private final UpdateDependencyCheck dependencyCheck = new UpdateDependencyCheck(
+            url -> ModuleDependencies.fromManifest(StoreIndexHttpFetcher.fetchManifest(url)));
     private BundleContext bundleContext;
     private Set<Pattern> excludeModules;
     private int maxModulesToUpdate;
@@ -310,7 +312,9 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
      * @param jahiaOnly If true, only Jahia modules will be considered.
      * @param dryRun    If true, no actual updates will be performed, just a check for available updates.
      * @param filters   List of regex patterns to filter modules by their names.
-     * @return Set of module names that have updates available or have been updated.
+     * @return the updates in the script, the script, and the updates left out of the script because
+     *         a dependency would be unmet after the batch, with their reason; the script is null when
+     *         no update goes in it
      * @throws IOException If an error occurs during the update process.
      */
 
@@ -349,6 +353,9 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         // Sort updates to have a deterministic order
         updates = updates.stream().sorted().collect(Collectors.toCollection(LinkedHashSet::new));
         Map<String, String> currentUpdates = updatesSnapshot.get().updates;
+        if (currentUpdates == null) {
+            throw new DataFetchingException("The list of available updates was cleared during the update, please try again");
+        }
         Map<String, String> skipped = checkDependencies(updates, currentUpdates);
         updates.removeAll(skipped.keySet());
         if (updates.isEmpty()) {
@@ -388,40 +395,19 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     }
 
     /**
-     * Reads the manifest of the version each update installs, and returns the updates that
-     * {@link UpdatePreflight} skips, with their reason, by update key.
+     * Returns the updates that {@link UpdateDependencyCheck} skips against the active bundles, with
+     * their reason, by update key.
      */
     private Map<String, String> checkDependencies(Set<String> updates, Map<String, String> downloadUrls) {
-        Map<String, String> skipped = new LinkedHashMap<>();
-        Map<String, String> keysByName = new HashMap<>();
-        Map<String, ModuleDependencies> targets = new HashMap<>();
-        for (String updateKey : updates) {
-            String symbolicName = StringUtils.substringBefore(updateKey, "/");
-            String url = downloadUrls.get(updateKey);
-            if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) {
-                // an mvn: coordinate: Jahia resolves it through Maven, which MMC cannot read beforehand
-                continue;
-            }
-            try {
-                targets.put(symbolicName, ModuleDependencies.fromManifest(StoreIndexHttpFetcher.fetchManifest(url)));
-                keysByName.put(symbolicName, updateKey);
-            } catch (IOException | IllegalArgumentException e) {
-                skipped.put(updateKey, "the dependencies of " + symbolicName + " could not be read from " + url
-                        + ": " + e.getMessage());
+        Map<String, ModuleDependencies> active = new HashMap<>();
+        for (Bundle bundle : bundleContext.getBundles()) {
+            if (bundle.getState() == Bundle.ACTIVE && bundle.getSymbolicName() != null) {
+                active.put(bundle.getSymbolicName(), ModuleDependencies.fromBundle(bundle));
             }
         }
-        if (!targets.isEmpty()) {
-            Map<String, ModuleDependencies> active = new HashMap<>();
-            for (Bundle bundle : bundleContext.getBundles()) {
-                if (bundle.getState() == Bundle.ACTIVE && bundle.getSymbolicName() != null) {
-                    active.put(bundle.getSymbolicName(), ModuleDependencies.fromBundle(bundle));
-                }
-            }
-            UpdatePreflight.check(targets, active).getSkipped()
-                    .forEach((name, reason) -> skipped.put(keysByName.get(name), reason));
-        }
+        Map<String, String> skipped = dependencyCheck.check(updates, downloadUrls, active);
         if (!skipped.isEmpty()) {
-            logger.warn("Skipping module updates that could not start after the update: {}", skipped);
+            logger.warn("Skipping module updates that would leave a dependency unmet: {}", skipped);
         }
         return skipped;
     }

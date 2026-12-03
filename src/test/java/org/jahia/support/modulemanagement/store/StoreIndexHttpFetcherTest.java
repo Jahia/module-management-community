@@ -13,6 +13,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
@@ -270,7 +271,9 @@ public class StoreIndexHttpFetcherTest {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (JarOutputStream jar = new JarOutputStream(bytes, manifest)) {
             jar.putNextEntry(new JarEntry("padding.bin"));
-            jar.write(new byte[padding]);
+            byte[] incompressible = new byte[padding];
+            new Random(42).nextBytes(incompressible);
+            jar.write(incompressible);
             jar.closeEntry();
         }
         return bytes.toByteArray();
@@ -288,7 +291,9 @@ public class StoreIndexHttpFetcherTest {
     @Test
     public void readsTheManifestOfAJarWithoutReadingTheWholeJar() throws IOException {
         // Arrange: far more bytes than the cap follow the manifest
-        serveBytes("/module.jar", jarWithManifest("permalink-generator", 4 * 1024 * 1024));
+        byte[] jar = jarWithManifest("permalink-generator", 4 * 1024 * 1024);
+        assertTrue("the JAR must exceed the cap, was " + jar.length, jar.length > 1024 * 1024);
+        serveBytes("/module.jar", jar);
 
         // Act
         Manifest manifest = StoreIndexHttpFetcher.fetchManifest(baseUrl + "/module.jar", url -> { }, 64 * 1024);

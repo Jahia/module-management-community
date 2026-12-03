@@ -1,19 +1,28 @@
 package org.jahia.support.modulemanagement.dependencies;
 
 import org.junit.Test;
+import org.osgi.framework.Bundle;
 import org.osgi.framework.Version;
+import org.osgi.framework.wiring.BundleCapability;
+import org.osgi.framework.wiring.BundleRequirement;
+import org.osgi.framework.wiring.BundleRevision;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.jar.Manifest;
 
+import static org.jahia.services.modulemanager.Constants.OSGI_CAPABILITY_MODULE_DEPENDENCIES;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 public class ModuleDependenciesTest {
 
@@ -110,5 +119,88 @@ public class ModuleDependenciesTest {
                 + "Provide-Capability: com.jahia.modules.dependencies;moduleIdentifier=x,com.jahia.server.version;version:Version=\"8.2\"\n"
                 + "Require-Capability: com.jahia.modules.dependencies;filter:=\"(moduleIdentifier=\"\n"
                 + "\n"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T stub(Class<T> type, Map<String, Object> answers) {
+        return (T) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> {
+            if (!answers.containsKey(method.getName())) {
+                throw new UnsupportedOperationException(method.getName());
+            }
+            Object answer = answers.get(method.getName());
+            if (args != null && args.length == 1 && args[0] instanceof String && answer instanceof Map) {
+                return ((Map<String, Object>) answer).getOrDefault(args[0], Collections.emptyList());
+            }
+            return answer;
+        });
+    }
+
+    private static Bundle bundle(BundleRevision revision) {
+        Map<String, Object> answers = new HashMap<>();
+        answers.put("adapt", revision);
+        answers.put("getSymbolicName", "content-governance");
+        answers.put("getVersion", Version.parseVersion("1.10.0"));
+        return stub(Bundle.class, answers);
+    }
+
+    private static BundleRequirement requirement(Map<String, String> directives) {
+        return stub(BundleRequirement.class, Collections.singletonMap("getDirectives", directives));
+    }
+
+    @Test
+    public void readsTheResolvedDependenciesOfAnInstalledBundle() {
+        Map<String, String> optional = new HashMap<>();
+        optional.put("filter", "(moduleIdentifier=robots)");
+        optional.put("resolution", "optional");
+        BundleCapability capability = stub(BundleCapability.class,
+                Collections.singletonMap("getAttributes", capability("content-governance", "1.10.0")));
+        Map<String, Object> revisionAnswers = new HashMap<>();
+        revisionAnswers.put("getDeclaredCapabilities",
+                Collections.singletonMap(OSGI_CAPABILITY_MODULE_DEPENDENCIES, Collections.singletonList(capability)));
+        revisionAnswers.put("getDeclaredRequirements", Collections.singletonMap(OSGI_CAPABILITY_MODULE_DEPENDENCIES, Arrays.asList(
+                requirement(Collections.singletonMap("filter", "(&(moduleIdentifier=jcontent)(moduleVersion>=3.7.0))")),
+                requirement(optional),
+                requirement(Collections.emptyMap()))));
+
+        ModuleDependencies dependencies = ModuleDependencies.fromBundle(bundle(stub(BundleRevision.class, revisionAnswers)));
+
+        assertEquals("content-governance", dependencies.getSymbolicName());
+        assertEquals("1.10.0", dependencies.getVersion());
+        assertEquals(Collections.singletonList(capability("content-governance", "1.10.0")), dependencies.getCapabilities());
+        assertEquals("a requirement without a filter is left out", 2, dependencies.getRequirements().size());
+        assertTrue(dependencies.getRequirements().get(0).isSatisfiedBy(capability("jcontent", "3.9.1")));
+        assertFalse(dependencies.getRequirements().get(0).isOptional());
+        assertTrue(dependencies.getRequirements().get(1).isOptional());
+    }
+
+    @Test
+    public void readsNoDependencyOfABundleWithoutRevision() {
+        ModuleDependencies dependencies = ModuleDependencies.fromBundle(bundle(null));
+
+        assertTrue(dependencies.getCapabilities().isEmpty());
+        assertTrue(dependencies.getRequirements().isEmpty());
+    }
+
+    @Test
+    public void namesAModuleWhateverTheVersionItAsks() throws IOException {
+        ModuleDependencies dependencies = ModuleDependencies.fromManifest(manifest(DECLARED));
+
+        assertTrue(dependencies.getRequirements().get(1).namesAnyModule(Collections.singleton("jcontent")));
+        assertFalse(dependencies.getRequirements().get(1).namesAnyModule(Collections.singleton("jcontent-extra")));
+        assertFalse(dependencies.getRequirements().get(1).namesAnyModule(Collections.singleton("content")));
+    }
+
+    @Test
+    public void exposesCapabilitiesThatCannotBeChanged() throws IOException {
+        ModuleDependencies dependencies = ModuleDependencies.fromManifest(manifest("Manifest-Version: 1.0\n"
+                + "Bundle-SymbolicName: x\n"
+                + "Bundle-Version: 1.0.0\n"
+                + "\n"));
+        try {
+            dependencies.getCapabilities().get(0).put("moduleIdentifier", "y");
+            fail("a capability must not change");
+        } catch (UnsupportedOperationException expected) {
+            assertEquals("x", dependencies.getCapabilities().get(0).get("moduleIdentifier"));
+        }
     }
 }

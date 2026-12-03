@@ -138,7 +138,8 @@ The module provides a comprehensive GraphQL API under `admin.modulesManagement` 
 
 **Module Updates:**
 - **`updateModules(jahiaOnly: Boolean, dryRun: Boolean, autostart: Boolean, uninstallPrevious: Boolean, forceUpdateAll: Boolean, onStartup: Boolean, filters: [String]): GqlUpdateModulesResult`**
-  - Updates modules; returns list of updated modules and provisioning YAML
+  - Updates modules; returns the updated modules, the provisioning YAML, and in `skipped` each update left out of the YAML, with its reason
+  - Before it writes the YAML, it reads the manifest of each new version from its `downloadUrl` and leaves out an update when a dependency would be unmet after the batch: a module that the new version requires, or a module that an active module requires from the previous version. An update whose manifest cannot be read goes into the YAML unchecked
   - `jahiaOnly` (default: true) — updates only Jahia modules if true
   - `dryRun` (default: false) — previews changes without applying
   - `autostart` (default: false) — automatically starts bundles after update
@@ -298,7 +299,8 @@ These are documented rather than closed. Each is a real limit of the control.
 - **The filter constrains *where*, not *what*.** An attacker who can rewrite the `.cfg` can still
   point the catalogue at their own *public* https host. What they can do with a catalogue they
   control is a separate concern from this control — see the `downloadUrl` handling in
-  `updateModules`.
+  `updateModules`, which reads the manifest of each `downloadUrl` under this same policy, and applies
+  unchecked an update whose manifest it refuses.
 - **The escape hatch is not a hard boundary.** It is a system property, so an OSGi configuration
   write cannot set it, but it is read live and anything that can call `System.setProperty` (Karaf
   console, JMX, another bundle, a provisioning script) or edit `karaf/etc/system.properties` can.

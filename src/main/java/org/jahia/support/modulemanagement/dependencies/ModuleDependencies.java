@@ -1,6 +1,9 @@
 package org.jahia.support.modulemanagement.dependencies;
 
 import org.apache.commons.lang3.StringUtils;
+import org.apache.felix.utils.manifest.Attribute;
+import org.apache.felix.utils.manifest.Clause;
+import org.apache.felix.utils.manifest.Parser;
 import org.jahia.services.modulemanager.models.JahiaDepends;
 import org.jahia.services.modulemanager.util.ModuleUtils;
 import org.osgi.framework.Bundle;
@@ -16,8 +19,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.jar.Attributes;
 import java.util.jar.Manifest;
 
@@ -69,6 +74,29 @@ public final class ModuleDependencies {
             return filter.matches(capability);
         }
 
+        /** Whether the filter asks for one of these module identifiers, whatever version it asks for. */
+        public boolean namesAnyModule(Set<String> moduleIdentifiers) {
+            String normalized = filter.toString();
+            for (String moduleIdentifier : moduleIdentifiers) {
+                if (normalized.contains("(" + OSGI_CAPABILITY_MODULE_DEPENDENCIES_KEY + "=" + escape(moduleIdentifier) + ")")) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // the escaping of an RFC 1960 filter value, as the framework writes it back
+        private static String escape(String value) {
+            StringBuilder escaped = new StringBuilder(value.length());
+            for (char c : value.toCharArray()) {
+                if (c == '\\' || c == '*' || c == '(' || c == ')') {
+                    escaped.append('\\');
+                }
+                escaped.append(c);
+            }
+            return escaped.toString();
+        }
+
         @Override
         public String toString() {
             return filterText;
@@ -85,7 +113,9 @@ public final class ModuleDependencies {
     /**
      * Reads the dependencies of a module JAR that is not installed yet, as Jahia will see them once
      * it installs the JAR: the declared capabilities and requirements, plus those Jahia derives from
-     * the symbolic name, the {@code Bundle-Name} and {@code Jahia-Depends} when the JAR lacks them.
+     * the symbolic name, the {@code Bundle-Name} and {@code Jahia-Depends} when
+     * {@code ModuleUtils.requiresTransformation} says so, which reads {@code Provide-Capability} and
+     * {@code Fragment-Host} only.
      *
      * @throws IllegalArgumentException when a header cannot be parsed
      */
@@ -96,16 +126,18 @@ public final class ModuleDependencies {
         List<Map<String, Object>> capabilities = new ArrayList<>();
         List<Requirement> requirements = new ArrayList<>();
         try {
-            for (OsgiHeader.Clause clause : OsgiHeader.parse(attributes.getValue(ATTR_NAME_PROVIDE_CAPABILITY))) {
-                if (OSGI_CAPABILITY_MODULE_DEPENDENCIES.equals(clause.getNamespace())) {
-                    capabilities.add(clause.getAttributes());
+            for (Clause clause : clauses(attributes.getValue(ATTR_NAME_PROVIDE_CAPABILITY))) {
+                if (OSGI_CAPABILITY_MODULE_DEPENDENCIES.equals(clause.getName())) {
+                    capabilities.add(typedAttributes(clause));
                 }
             }
-            for (OsgiHeader.Clause clause : OsgiHeader.parse(attributes.getValue(ATTR_NAME_REQUIRE_CAPABILITY))) {
-                if (OSGI_CAPABILITY_MODULE_DEPENDENCIES.equals(clause.getNamespace())
-                        && clause.getDirectives().containsKey(FILTER_DIRECTIVE)) {
-                    requirements.add(new Requirement(clause.getDirectives().get(FILTER_DIRECTIVE),
-                            RESOLUTION_OPTIONAL.equals(clause.getDirectives().get(RESOLUTION_DIRECTIVE))));
+            for (Clause clause : clauses(attributes.getValue(ATTR_NAME_REQUIRE_CAPABILITY))) {
+                if (OSGI_CAPABILITY_MODULE_DEPENDENCIES.equals(clause.getName())) {
+                    String filter = clause.getDirective(FILTER_DIRECTIVE);
+                    if (filter == null) {
+                        throw new IllegalArgumentException("a requirement has no filter: " + clause);
+                    }
+                    requirements.add(new Requirement(filter, RESOLUTION_OPTIONAL.equals(clause.getDirective(RESOLUTION_DIRECTIVE))));
                 }
             }
             if (ModuleUtils.requiresTransformation(attributes)) {
@@ -145,6 +177,33 @@ public final class ModuleDependencies {
         return new ModuleDependencies(bundle.getSymbolicName(), bundle.getVersion().toString(), capabilities, requirements);
     }
 
+    private static Clause[] clauses(String header) {
+        return StringUtils.isBlank(header) ? new Clause[0] : Parser.parseHeader(header);
+    }
+
+    // a typed attribute reads name:Type=value; a module dependency uses String and Version only
+    private static Map<String, Object> typedAttributes(Clause clause) {
+        Map<String, Object> typed = new LinkedHashMap<>();
+        for (Attribute attribute : clause.getAttributes()) {
+            String name = StringUtils.substringBefore(attribute.getName(), ":").trim();
+            String type = StringUtils.substringAfter(attribute.getName(), ":").trim();
+            switch (type) {
+                case "Version":
+                    typed.put(name, Version.parseVersion(attribute.getValue()));
+                    break;
+                case "Long":
+                    typed.put(name, Long.valueOf(attribute.getValue().trim()));
+                    break;
+                case "Double":
+                    typed.put(name, Double.valueOf(attribute.getValue().trim()));
+                    break;
+                default:
+                    typed.put(name, attribute.getValue());
+            }
+        }
+        return Collections.unmodifiableMap(typed);
+    }
+
     private static void addDerivedCapabilities(String symbolicName, String version, String bundleName, List<Map<String, Object>> capabilities) {
         capabilities.add(capability(symbolicName, version));
         if (StringUtils.isNotEmpty(bundleName)) {
@@ -158,7 +217,7 @@ public final class ModuleDependencies {
         if (StringUtils.isNotEmpty(version)) {
             capability.put(OSGI_CAPABILITY_MODULE_DEPENDENCIES_VERSION_KEY, Version.parseVersion(JahiaDepends.toOsgiVersion(version)));
         }
-        return capability;
+        return Collections.unmodifiableMap(capability);
     }
 
     private static void addDerivedRequirements(String jahiaDepends, List<Requirement> requirements) throws InvalidSyntaxException {

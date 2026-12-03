@@ -62,7 +62,6 @@ public class UpdatePreflightTest {
 
     @Test
     public void countsADependencyThatAnotherUpdateOfTheBatchProvides() {
-        // the case of the 2 Dec bench: copy-to-other-languages 4.0.0 needs app-shell 4.0
         UpdatePreflight.Result result = UpdatePreflight.check(
                 modules(module("copy-to-other-languages", "4.0.0", "app-shell=4.0,jcontent=3.8.1"),
                         module("app-shell", "4.0.0", null)),
@@ -74,6 +73,7 @@ public class UpdatePreflightTest {
 
     @Test
     public void skipsAnUpdateWhoseDependencyIsLeftOutOfTheBatch() {
+        // the case of the 2 Dec bench on 8.2.3.7: copy-to-other-languages 4.0.0 needs app-shell 4.0, which the batch left out
         UpdatePreflight.Result result = UpdatePreflight.check(
                 modules(module("copy-to-other-languages", "4.0.0", "app-shell=4.0,jcontent=3.8.1")),
                 modules(module("copy-to-other-languages", "3.3.0", "jcontent=3.2.0"), module("app-shell", "3.3.0", null),
@@ -93,6 +93,37 @@ public class UpdatePreflightTest {
         assertTrue(result.getAccepted().isEmpty());
         assertTrue(result.getSkipped().get("app-shell").contains("missing-module"));
         assertTrue(result.getSkipped().get("copy-to-other-languages").contains("app-shell"));
+    }
+
+    @Test
+    public void skipsInCascadeWhenTheSkippedDependencySortsAfterItsDependent() {
+        UpdatePreflight.Result result = UpdatePreflight.check(
+                modules(module("analytics", "2.0.0", "zz-lib=2.0"), module("zz-lib", "2.0.0", "missing-module")),
+                modules(module("analytics", "1.0.0", null), module("zz-lib", "1.0.0", null)));
+
+        assertTrue(result.getAccepted().isEmpty());
+        assertTrue(result.getSkipped().get("analytics").contains("zz-lib"));
+    }
+
+    @Test
+    public void appliesAnUpdateThatOnlyFailedBecauseOfAnotherUpdateThatIsSkipped() {
+        // aaa 2.0 needs bbb below 2, and bbb 2.0 cannot start: skipping bbb keeps bbb 1.5, which aaa 2.0 accepts
+        UpdatePreflight.Result result = UpdatePreflight.check(
+                modules(module("aaa", "2.0.0", "bbb=[1,2)"), module("bbb", "2.0.0", "missing-module")),
+                modules(module("aaa", "1.0.0", null), module("bbb", "1.5.0", null)));
+
+        assertEquals(Collections.singleton("aaa"), result.getAccepted());
+        assertEquals(Collections.singleton("bbb"), result.getSkipped().keySet());
+    }
+
+    @Test
+    public void protectsAModuleThatKeepsItsVersionBecauseItsOwnUpdateIsSkipped() {
+        UpdatePreflight.Result result = UpdatePreflight.check(
+                modules(module("jcontent", "4.0.0", null), module("content-governance", "2.0.0", "jcontent=[4,5),missing-module")),
+                modules(module("jcontent", "3.9.1", null), module("content-governance", "1.10.0", "jcontent=[3.7,4)")));
+
+        assertTrue(result.getAccepted().isEmpty());
+        assertTrue(result.getSkipped().get("jcontent").contains("would break content-governance 1.10.0"));
     }
 
     @Test

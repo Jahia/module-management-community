@@ -38,7 +38,7 @@ public class GqlUpdateModulesResult {
     @GraphQLField
     @GraphQLNonNull
     @GraphQLName("skipped")
-    @GraphQLDescription("Updates left out of the script because their module could not start after the update, with the reason")
+    @GraphQLDescription("Updates left out of the script because a dependency would be unmet after the batch, with the reason")
     public List<GqlSkippedUpdate> getSkipped() {
         return result.getSkipped().entrySet().stream()
                 .map(e -> new GqlSkippedUpdate(e.getKey(), e.getValue()))

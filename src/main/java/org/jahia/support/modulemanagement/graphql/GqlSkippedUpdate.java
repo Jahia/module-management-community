@@ -6,7 +6,7 @@ import graphql.annotations.annotationTypes.GraphQLName;
 import graphql.annotations.annotationTypes.GraphQLNonNull;
 
 @GraphQLName("SkippedModuleUpdate")
-@GraphQLDescription("An update that updateModules skipped, because its module could not start after the update")
+@GraphQLDescription("An update that updateModules left out of the script, because a dependency would be unmet after the batch")
 public class GqlSkippedUpdate {
 
     private final String module;
@@ -28,7 +28,7 @@ public class GqlSkippedUpdate {
     @GraphQLField
     @GraphQLNonNull
     @GraphQLName("reason")
-    @GraphQLDescription("Why the update is skipped, such as the dependency that would be missing")
+    @GraphQLDescription("Why the update is skipped: the dependency that its new version or a module that depends on it would miss")
     public String getReason() {
         return reason;
     }

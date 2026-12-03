@@ -114,7 +114,9 @@ export const DryRunResultDialog = ({isOpen, onClose, modules, yamlScript, skippe
                         </div>
                     )}
                     {(!modules || modules.length === 0) ? (
-                        <Typography variant="body">{t('label.dryRun.dialog.noUpdates')}</Typography>
+                        <Typography variant="body">
+                            {t(skipped?.length > 0 ? 'label.dryRun.dialog.noApplicableUpdates' : 'label.dryRun.dialog.noUpdates')}
+                        </Typography>
                     ) : (
                         <>
                             {/* Module chips */}

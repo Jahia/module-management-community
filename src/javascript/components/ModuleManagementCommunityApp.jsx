@@ -271,23 +271,28 @@ const ModuleManagementCommunityApp = () => {
 
             if (preferences.dryRun && (yamlScript || skipped.length > 0)) {
                 setDryRunResult({modules: Array.from(updatedModules), yamlScript, skipped});
-            } else if (skipped.length > 0) {
-                notify(
-                    t('label.updateSkipped', {
-                        count: skipped.length,
-                        modules: skipped.map(s => s.module).join(', '),
-                        interpolation: {escapeValue: false}
-                    }),
-                    ['closeButton']
-                );
-                await refreshAll();
             } else {
-                notify(
-                    expandedFilter.length > 0 ?
-                        t('label.updateAllSuccessWithFilter', {modules: expandedFilter.join(', '), interpolation: {escapeValue: false}}) :
-                        t('label.updateAllSuccess'),
-                    ['closeButton', 'closeAfter5s']
-                );
+                if (skipped.length === 0 || updatedModules.length > 0) {
+                    const applied = skipped.length > 0 ? Array.from(updatedModules) : expandedFilter;
+                    notify(
+                        applied.length > 0 ?
+                            t('label.updateAllSuccessWithFilter', {modules: applied.join(', '), interpolation: {escapeValue: false}}) :
+                            t('label.updateAllSuccess'),
+                        ['closeButton', 'closeAfter5s']
+                    );
+                }
+
+                if (skipped.length > 0) {
+                    notify(
+                        t('label.updateSkipped', {
+                            count: skipped.length,
+                            reasons: skipped.map(s => s.reason).join('; '),
+                            interpolation: {escapeValue: false}
+                        }),
+                        ['closeButton']
+                    );
+                }
+
                 await refreshAll();
             }
         } catch (e) {
