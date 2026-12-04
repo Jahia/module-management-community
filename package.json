@@ -61,7 +61,7 @@
         "**/cacache/glob": "^14.0.3",
         "baseline-browser-mapping": "^2.11.22",
         "browserslist": "^4.28.9",
-        "dompurify": "^3.4.17",
+        "dompurify": "^3.5.1",
         "fast-uri": "^3.1.9",
         "flatted": "^3.4.2",
         "form-data": "^3.0.5",
