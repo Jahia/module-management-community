@@ -55,6 +55,22 @@ module.exports = (on, config) => {
 
                 download(url);
             });
+        },
+
+        /**
+         * POST one file as multipart/form-data with HTTP basic authentication and no cookie,
+         * and return the status and the body text of the answer.
+         * Usage in tests: cy.task('postFile', { url, user, password, field, fileName, bytes })
+         */
+        postFile: async ({url, user, password, field, fileName, bytes}) => {
+            const form = new FormData();
+            form.append(field, new Blob([Buffer.from(bytes)], {type: 'application/zip'}), fileName);
+            const response = await fetch(url, {
+                method: 'POST',
+                body: form,
+                headers: {Authorization: `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`}
+            });
+            return {status: response.status, body: await response.text()};
         }
     });
 
