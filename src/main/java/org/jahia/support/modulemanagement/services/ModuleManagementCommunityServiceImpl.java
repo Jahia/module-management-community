@@ -1645,27 +1645,39 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             }
 
             String rawYaml = FileUtils.readFileToString(yamlFile, StandardCharsets.UTF_8);
-            // Replace "${archiveRoot}/" (including the slash) with the file:// URI of the
-            // extraction directory.  File.toURI() for a directory always ends with "/",
-            // so "file:///tmp/module-import-uuid/" replaces "${archiveRoot}/" giving
-            // "file:///tmp/module-import-uuid/bundles/foo.jar" — the format the
-            // provisioning manager expects for local file URLs.
-            String extractDirUri = extractDir.toURI().toString(); // e.g. "file:///tmp/module-import-uuid/"
+            // Replace "${archiveRoot}/" (including the slash) with the file: URI of the
+            // extraction directory. File.toURI() for a directory always ends with "/",
+            // so "file:/tmp/module-import-uuid/bundles/foo.jar" results.
+            String extractDirUri = extractDir.toURI().toString();
             String resolvedYaml = rawYaml.replace("${archiveRoot}/", extractDirUri);
 
             List<Map<String, Object>> script = provisioningManager.parseScript(resolvedYaml, YAML_FORMAT);
             SnapshotScriptValidator.validate(script, extractDirUri);
-            provisioningManager.executeScript(script);
+            SnapshotBundleInstaller.Result result = new SnapshotBundleInstaller(
+                    new ModuleManagerBundleOperations(getModuleManager(), bundleContext),
+                    SnapshotBundleInstaller::resolveLocation)
+                    .install(SnapshotBundleInstaller.requests(script));
+            invalidateUpdatesCache();
             if (logger.isInfoEnabled()) {
-                logger.info("Module archive '{}' imported successfully ({} JARs extracted)", sanitizeForLog(archiveName), jarCount);
+                logger.info("Module archive '{}' imported successfully ({} JARs extracted, {} bundle(s) deployed, {} already installed)",
+                        sanitizeForLog(archiveName), jarCount, result.getDeployed(), result.getSkipped());
             }
-            return "Archive '" + archiveName + "' imported successfully (" + jarCount + " embedded bundle(s) deployed)";
+            return "Archive '" + archiveName + "' imported successfully (" + result.getDeployed()
+                    + " bundle(s) deployed, " + result.getSkipped() + " already installed)";
         } finally {
             FileUtils.deleteQuietly(extractDir);
         }
     }
 
     // -- helpers --
+
+    private static ModuleManager getModuleManager() throws IOException {
+        ModuleManager moduleManager = BundleUtils.getOsgiService(ModuleManager.class, null);
+        if (moduleManager == null) {
+            throw new IOException("Module manager is not available");
+        }
+        return moduleManager;
+    }
 
     private void checkExportAvailability() throws IOException {
         SettingsBean sb = SettingsBean.getInstance();

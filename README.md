@@ -232,6 +232,19 @@ The module exposes three REST servlets for file-based operations:
 
 All REST endpoints are gated by the `provisioningAccess` permission (see Security below).
 
+The import accepts bundle installation entries only (`installBundle`, `installAndStartBundle`, `installOrUpgradeBundle`). It installs the bundles through the Jahia module manager, with the provisioning semantics of these entries: a bundle version that is already installed is skipped unless `forceUpdate` is set, and `installOrUpgradeBundle` skips a bundle when a more recent version is installed. The answer is `200` with the number of deployed and skipped bundles, or `500` `{"error":"Import failed"}` when the script is refused or a bundle cannot be installed. The server log gives the detail.
+
+### Calling the export and import endpoints from a script
+
+The API scope that grants `/export` and `/import` applies to requests whose `Origin` (or `Referer`) header names the Jahia host. A script that calls them with basic authentication must send this header, with the scheme, host and port of the request URL. Without it, the endpoints answer `401`. A session cookie is not accepted as the credential.
+
+```
+curl -u admin -H 'Origin: https://jahia.example.com' -o snapshot.zip \
+  'https://jahia.example.com/modules/module-management-community/export?types=templatesSet'
+curl -u admin -H 'Origin: https://jahia.example.com' -F archive=@snapshot.zip \
+  'https://jahia.example.com/modules/module-management-community/import'
+```
+
 ## Security
 
 All module management operations (GraphQL queries/mutations and REST endpoints) require the **`provisioningAccess`** permission, enforced via the OSGi authorization system:
