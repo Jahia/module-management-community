@@ -100,8 +100,11 @@ export const buildArchive = (entries: ArchiveEntry[]): Buffer => {
     return Cypress.Buffer.concat([...locals, centralDirectory, end]);
 };
 
-/** Returns the bytes of a minimal OSGi bundle: a JAR that holds only its manifest. */
-export const sampleBundle = (symbolicName: string, version: string): Buffer => buildArchive([{
+/**
+ * Returns the bytes of a minimal Jahia module of the given type: a JAR that holds only its manifest.
+ * The group id lets the export find the JAR that the module manager stored.
+ */
+export const sampleBundle = (symbolicName: string, version: string, moduleType = 'module'): Buffer => buildArchive([{
     name: 'META-INF/MANIFEST.MF',
     data: [
         'Manifest-Version: 1.0',
@@ -109,6 +112,8 @@ export const sampleBundle = (symbolicName: string, version: string): Buffer => b
         `Bundle-SymbolicName: ${symbolicName}`,
         `Bundle-Version: ${version}`,
         `Bundle-Name: ${symbolicName}`,
+        `Jahia-Module-Type: ${moduleType}`,
+        'Jahia-GroupId: org.jahia.test',
         ''
     ].join('\r\n')
 }]);

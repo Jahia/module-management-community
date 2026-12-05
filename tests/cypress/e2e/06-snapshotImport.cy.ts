@@ -1,8 +1,9 @@
 /**
  * End-to-end tests for the snapshot archive import endpoint.
  *
- * An archive produced by the export imports as it is. An archive holds bundle installation
- * entries for the bundles it carries, and the import applies all of them or none of them.
+ * An archive produced by the export imports as it is and deploys its bundles again. An archive
+ * holds bundle installation entries for the bundles it carries: the import refuses the whole
+ * archive when its script holds anything else, and answers an error when a bundle is not deployed.
  *
  * The archives are built in the browser (support/snapshotArchive.ts) and posted by the
  * "postFile" task with HTTP basic authentication, as a provisioning script would post them.
@@ -24,7 +25,15 @@ describe('Snapshot archive import', () => {
     const BUNDLE_WITH_COMMAND = 'org.jahia.test.snapshot-command';
     const BUNDLE_BESIDE_ARCHIVE = 'org.jahia.test.snapshot-beside';
     const BUNDLE_RELATIVE_FILE = 'org.jahia.test.snapshot-relative';
-    const ALL_BUNDLES = [BUNDLE_DEPLOYED, BUNDLE_WITH_CONFIGURATION, BUNDLE_WITH_COMMAND, BUNDLE_BESIDE_ARCHIVE, BUNDLE_RELATIVE_FILE];
+    const BUNDLE_ROUND_TRIP = 'org.jahia.test.snapshot-round-trip';
+    const ALL_BUNDLES = [
+        BUNDLE_DEPLOYED,
+        BUNDLE_WITH_CONFIGURATION,
+        BUNDLE_WITH_COMMAND,
+        BUNDLE_BESIDE_ARCHIVE,
+        BUNDLE_RELATIVE_FILE,
+        BUNDLE_ROUND_TRIP
+    ];
 
     interface ImportAnswer {
         status: number;
@@ -73,10 +82,16 @@ describe('Snapshot archive import', () => {
         });
 
     /** An archive that carries one bundle and the given provisioning.yaml */
-    const archiveWith = (symbolicName: string, script: string) => buildArchive([
-        {name: `bundles/${jarName(symbolicName)}`, data: sampleBundle(symbolicName, version)},
+    const archiveWith = (symbolicName: string, script: string, moduleType = 'module') => buildArchive([
+        {name: `bundles/${jarName(symbolicName)}`, data: sampleBundle(symbolicName, version, moduleType)},
         {name: 'provisioning.yaml', data: script}
     ]);
+
+    const expectInstalled = (symbolicName: string) => {
+        installedBundles().then(bundles => {
+            expect(isInstalled(bundles, symbolicName), `${symbolicName} is installed`).to.be.true;
+        });
+    };
 
     const installScript = (location: string) => [
         '- installBundle:',
@@ -119,7 +134,14 @@ describe('Snapshot archive import', () => {
             });
         });
 
-        it('imports the archive that the export produced', () => {
+        it('deploys again the bundles of the archive that the export produced', () => {
+            // A templates set of our own, so that the export carries a bundle that this test can remove
+            const script = installScript(`\${archiveRoot}/bundles/${jarName(BUNDLE_ROUND_TRIP)}`);
+            importArchive(archiveWith(BUNDLE_ROUND_TRIP, script, 'templatesSet'), 'sample-snapshot.zip').then(answer => {
+                expect(answer.status, answer.body).to.eq(200);
+            });
+            expectInstalled(BUNDLE_ROUND_TRIP);
+
             cy.clearCookies();
             cy.request({
                 url: `${exportPath}?types=templatesSet`,
@@ -130,10 +152,14 @@ describe('Snapshot archive import', () => {
                 expect(response.status).to.eq(200);
                 expect(response.headers['content-type']).to.contain('application/zip');
 
+                removeBundles([BUNDLE_ROUND_TRIP]);
+                expectNotInstalled(BUNDLE_ROUND_TRIP);
+
                 importArchive(Cypress.Buffer.from(response.body, 'binary'), 'module-snapshot.zip').then(answer => {
                     expect(answer.status, answer.body).to.eq(200);
-                    expect(JSON.parse(answer.body).message).to.contain('imported successfully');
+                    expect(JSON.parse(answer.body).message).to.contain('imported successfully (1 bundle(s) deployed');
                 });
+                expectInstalled(BUNDLE_ROUND_TRIP);
             });
         });
     });
@@ -148,9 +174,7 @@ describe('Snapshot archive import', () => {
             importArchive(archiveWith(BUNDLE_DEPLOYED, script), 'sample-snapshot.zip').then(answer => {
                 expect(answer.status, answer.body).to.eq(200);
             });
-            installedBundles().then(bundles => {
-                expect(isInstalled(bundles, BUNDLE_DEPLOYED), `${BUNDLE_DEPLOYED} is installed`).to.be.true;
-            });
+            expectInstalled(BUNDLE_DEPLOYED);
         });
 
         it('answers the import error and deploys nothing when the script also edits a configuration', () => {
