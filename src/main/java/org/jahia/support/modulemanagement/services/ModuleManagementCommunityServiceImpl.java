@@ -1653,12 +1653,9 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             String extractDirUri = extractDir.toURI().toString(); // e.g. "file:///tmp/module-import-uuid/"
             String resolvedYaml = rawYaml.replace("${archiveRoot}/", extractDirUri);
 
-            // SECURITY (C2): the provisioning.yaml comes from an attacker-controllable archive.
-            // Reject embedded karafCommand operations and ensure every install url: either points
-            // inside the extraction directory (the embedded JARs) or is an mvn:/https store URL.
-            validateImportedProvisioningYaml(resolvedYaml, extractDirUri);
-
-            provisioningManager.executeScript(resolvedYaml, YAML_FORMAT);
+            List<Map<String, Object>> script = provisioningManager.parseScript(resolvedYaml, YAML_FORMAT);
+            SnapshotScriptValidator.validate(script, extractDirUri);
+            provisioningManager.executeScript(script);
             if (logger.isInfoEnabled()) {
                 logger.info("Module archive '{}' imported successfully ({} JARs extracted)", sanitizeForLog(archiveName), jarCount);
             }
@@ -1721,8 +1718,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         sb.append(YAML_AUTOSTART_TRUE);
         sb.append("  uninstallPreviousVersion: true\n");
         sb.append("  ignoreChecks: false\n");
-        sb.append("- karafCommand: \"log:log 'Module snapshot imported - ")
-                .append(included).append(" bundles'\"\n");
+        sb.append("# Bundles: ").append(included).append("\n");
         return sb.toString();
     }
 
@@ -1979,56 +1975,6 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     private void abortExtraction(File targetDir, String reason) throws IOException {
         FileUtils.deleteQuietly(targetDir);
         throw new IOException("Rejecting archive — possible zip bomb: " + reason);
-    }
-
-    /**
-     * Defensive validation of an imported provisioning script (C2). Rejects any {@code karafCommand}
-     * operation and ensures every {@code url:} value either resolves under {@code extractDirUri}
-     * (an embedded JAR) or is an {@code mvn:} / {@code https:} store URL.
-     */
-    private void validateImportedProvisioningYaml(String yaml, String extractDirUri) throws IOException {
-        for (String rawLine : yaml.split("\n")) {
-            String line = rawLine.trim();
-            if (!line.startsWith("#")) {
-                validateProvisioningLine(line, extractDirUri);
-            }
-        }
-    }
-
-    /**
-     * Validates a single non-comment provisioning line: rejects {@code karafCommand} operations and
-     * any {@code url:} value that does not resolve to an embedded bundle, an {@code mvn:} coordinate
-     * or an {@code https:} store URL. Extracted from {@link #validateImportedProvisioningYaml} to
-     * keep the loop simple (Sonar S135 / S3776).
-     */
-    private void validateProvisioningLine(String line, String extractDirUri) throws IOException {
-        if (line.contains("karafCommand")) {
-            throw new IOException("Imported provisioning script must not contain karafCommand operations");
-        }
-        int urlIdx = line.indexOf("url:");
-        if (urlIdx < 0) {
-            return;
-        }
-        String value = extractUrlValue(line.substring(urlIdx + "url:".length()).trim());
-        boolean allowed = value.startsWith(extractDirUri)
-                || value.startsWith(MVN_PREFIX)
-                || value.startsWith("https:");
-        if (!allowed) {
-            throw new IOException("Imported provisioning script references a disallowed url: it must point at an embedded bundle, an mvn: coordinate, or an https store URL");
-        }
-    }
-
-    /**
-     * Strips surrounding quotes and any trailing inline comment from a raw YAML scalar value.
-     */
-    private static String extractUrlValue(String value) {
-        if (value.startsWith("'") || value.startsWith("\"")) {
-            char quote = value.charAt(0);
-            int end = value.indexOf(quote, 1);
-            return end > 0 ? value.substring(1, end) : value.substring(1);
-        }
-        int hash = value.indexOf(" #");
-        return hash >= 0 ? value.substring(0, hash).trim() : value;
     }
 
     private void validateOsgiBundle(File jarFile, String fileName) throws IOException {
