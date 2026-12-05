@@ -6,11 +6,14 @@
  *
  * The archives are built in the browser (support/snapshotArchive.ts) and posted by the
  * "postFile" task with HTTP basic authentication, as a provisioning script would post them.
+ * The module's API scope applies to requests whose Origin names the Jahia host, so every
+ * request sent outside the browser here carries that Origin header.
  */
 import {buildArchive, sampleBundle} from '../support/snapshotArchive';
 
 describe('Snapshot archive import', () => {
     const importUrl = `${Cypress.config('baseUrl')}/modules/module-management-community/import`;
+    const origin = new URL(Cypress.config('baseUrl')).origin;
     const exportPath = '/modules/module-management-community/export';
     const user = 'root';
     const password: string = Cypress.env('SUPER_USER_PASSWORD');
@@ -63,6 +66,7 @@ describe('Snapshot archive import', () => {
             url: importUrl,
             user,
             password,
+            origin,
             field: 'archive',
             fileName,
             bytes: Array.from(bytes)
@@ -106,8 +110,10 @@ describe('Snapshot archive import', () => {
                 variables: {types: ['templatesSet']}
             }).then(response => {
                 const yaml: string = response?.data?.admin?.modulesManagement?.exportYamlPreview ?? '';
-                const lines = yaml.split('\n').map(line => line.trim()).filter(line => line.length > 0);
-                expect(lines[lines.length - 1]).to.match(/^# Bundles: [1-9]\d*$/);
+                const lines = yaml.split('\n');
+                const filled = lines.map(line => line.trim()).filter(line => line.length > 0);
+                expect(filled[filled.length - 1]).to.match(/^# Bundles: [1-9]\d*$/);
+                // Top-level items start at column 0; the nested url items are indented
                 expect(lines.filter(line => line.startsWith('- ')).map(line => line.split(':')[0]))
                     .to.deep.eq(['- installOrUpgradeBundle']);
             });
@@ -118,6 +124,7 @@ describe('Snapshot archive import', () => {
             cy.request({
                 url: `${exportPath}?types=templatesSet`,
                 auth: {user, pass: password},
+                headers: {Origin: origin},
                 encoding: 'binary'
             }).then(response => {
                 expect(response.status).to.eq(200);
