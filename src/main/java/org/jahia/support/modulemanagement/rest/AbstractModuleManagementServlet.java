@@ -78,8 +78,17 @@ abstract class AbstractModuleManagementServlet extends HttpServlet {
     }
 
     /**
-     * Verifies that the request comes from a non-guest, non-session authenticated user that holds
-     * {@code permission}. On failure writes the generic auth error to {@code response} and returns
+     * Accepts a request authenticated by its own credentials (basic authentication, token). A
+     * request authenticated by the user session is accepted when it is a script call of a page of
+     * this server, as {@link ServletSupport#isSameOriginScriptCall} defines it.
+     */
+    static boolean acceptsAuthentication(boolean authRetrievedFromSession, HttpServletRequest request) {
+        return !authRetrievedFromSession || ServletSupport.isSameOriginScriptCall(request);
+    }
+
+    /**
+     * Verifies that the request comes from a non-guest user whose authentication
+     * {@link #acceptsAuthentication} accepts, and that this user holds {@code permission}. On failure writes the generic auth error to {@code response} and returns
      * {@code null}; on success returns the authenticated {@link JahiaUser}.
      */
     @Nullable
@@ -88,7 +97,7 @@ abstract class AbstractModuleManagementServlet extends HttpServlet {
         JahiaUser currentUser = JCRSessionFactory.getInstance().getCurrentUser();
         AuthValveContext ctx = (AuthValveContext) request.getAttribute(AuthValveContext.class.getName());
         if (currentUser == null || JahiaUserManagerService.isGuest(currentUser)
-                || ctx == null || ctx.isAuthRetrievedFromSession()) {
+                || ctx == null || !acceptsAuthentication(ctx.isAuthRetrievedFromSession(), request)) {
             writeAuthRequired(response);
             return null;
         }
