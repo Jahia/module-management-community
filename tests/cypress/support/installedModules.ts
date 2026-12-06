@@ -22,13 +22,10 @@ export const installedVersions = (symbolicName: string): Cypress.Chainable<strin
 
 /** Re-reads the installed entries of a bundle until they equal `expected`, then asserts them */
 export const waitForInstalledVersions = (symbolicName: string, expected: string[]): Cypress.Chainable<string[]> => {
-    const deadline = Date.now() + WAIT_TIMEOUT;
-    const read = (): Cypress.Chainable<string[]> => installedVersions(symbolicName).then(versions => {
-        if (Cypress._.isEqual(versions, expected) || Date.now() > deadline) {
-            return cy.wrap(versions, {log: false});
-        }
-
-        return cy.wait(WAIT_INTERVAL, {log: false}).then(read);
+    cy.waitUntil(() => installedVersions(symbolicName).then(versions => Cypress._.isEqual(versions, expected)), {
+        timeout: WAIT_TIMEOUT,
+        interval: WAIT_INTERVAL,
+        errorMsg: `${symbolicName} did not reach ${JSON.stringify(expected)} within ${WAIT_TIMEOUT} ms`
     });
-    return read().should('deep.equal', expected);
+    return installedVersions(symbolicName).should('deep.equal', expected);
 };
