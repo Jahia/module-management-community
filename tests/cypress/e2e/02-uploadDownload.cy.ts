@@ -11,6 +11,7 @@
  * support/snapshotArchive.ts, through the Upload dialog.
  */
 import {sampleBundle} from '../support/snapshotArchive';
+import {deployFromUploadDialog} from '../support/moduleUpload';
 
 describe('Upload / Download module functionality', () => {
     const adminPath = '/jahia/administration/module-management-community';
@@ -188,18 +189,13 @@ describe('Upload / Download module functionality', () => {
                     .filter((entry: string) => entry.startsWith(`${SAMPLE_MODULE}/`))
                     .map((entry: string) => entry.substring(SAMPLE_MODULE.length + 1)));
 
+        /** Deploys a version from the Upload dialog and checks the answer of the server */
         const uploadSample = (version: string, expectedMessage: string) => {
             const fileName = `${SAMPLE_MODULE}-${version}.jar`;
             openUploadDialog();
-            cy.get('[data-testid="upload-module-dialog"]').within(() => {
-                cy.get('input[type="file"]').selectFile(
-                    {contents: sampleBundle(SAMPLE_MODULE, version), fileName, mimeType: 'application/java-archive'},
-                    {force: true}
-                );
-                cy.contains(fileName).should('be.visible');
-                cy.contains('button', 'Deploy').should('not.be.disabled').click();
-                cy.contains(expectedMessage, {timeout: 60000}).should('be.visible');
-                cy.contains('✅').should('be.visible');
+            deployFromUploadDialog(fileName, sampleBundle(SAMPLE_MODULE, version)).then(answer => {
+                expect(answer.status).to.equal(200);
+                expect(answer.message).to.equal(expectedMessage);
             });
         };
 

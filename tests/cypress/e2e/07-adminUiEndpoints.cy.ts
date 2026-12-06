@@ -3,11 +3,14 @@
  *
  * The tests sign in through the browser as root and drive the real dialogs, with no stubbed
  * answer: the export dialog downloads a real archive, the upload dialog deploys a small Jahia
- * module, and a version stored by the module manager is installed again. A session request is
+ * module, and a version stored by the module manager is installed again. The answers of the
+ * uploads are read from the requests and the installed state from GraphQL, because the admin
+ * shell may re-render and close the dialog when the bundles change. A session request is
  * accepted when it is a script call of a page of the server (X-Requested-With header and an
  * Origin that names the server); the last tests check the answers to other session requests.
  */
 import {sampleBundle} from '../support/snapshotArchive';
+import {deployFromUploadDialog} from '../support/moduleUpload';
 
 describe('Admin UI calls to the module endpoints', () => {
     const adminPath = '/jahia/administration/module-management-community';
@@ -20,6 +23,8 @@ describe('Admin UI calls to the module endpoints', () => {
     const UPLOADED = 'org.jahia.test.ui-upload';
     const FIRST = '1.0.0';
     const SECOND = '1.1.0';
+    // OSGi Bundle.ACTIVE, as installedModules reports it after the version
+    const BUNDLE_ACTIVE = 32;
 
     const visitPage = () => {
         cy.login();
@@ -27,12 +32,14 @@ describe('Admin UI calls to the module endpoints', () => {
         cy.get(root, {timeout: 10000}).should('be.visible');
     };
 
+    /** Installed "version:state" entries of a bundle, e.g. "1.0.0:32" */
     const installedVersions = (symbolicName: string): Cypress.Chainable<string[]> =>
         cy.apollo({queryFile: 'graphql/query/getInstalledModules.graphql'})
             .then(response => ((response?.data?.admin?.modulesManagement?.installedModules ?? []) as string[])
                 .filter(entry => entry.startsWith(`${symbolicName}/`))
-                // Entries read "symbolicName/version:state"
-                .map(entry => entry.substring(symbolicName.length + 1).split(':')[0]));
+                .map(entry => entry.substring(symbolicName.length + 1)));
+
+    const started = (version: string) => `${version}:${BUNDLE_ACTIVE}`;
 
     const bundleDetails = (name: string, version: string) =>
         cy.apollo({queryFile: 'graphql/query/getBundleDetails.graphql', variables: {name, version}})
@@ -48,18 +55,13 @@ describe('Admin UI calls to the module endpoints', () => {
         });
     };
 
+    /** Deploys a version from the Upload dialog and checks the answer of the server */
     const uploadThroughDialog = (version: string) => {
         const fileName = `${UPLOADED}-${version}.jar`;
         cy.get('[data-testid="upload-module-btn"]').click();
-        cy.get('[data-testid="upload-module-dialog"]').should('be.visible').within(() => {
-            cy.get('input[type="file"]').selectFile(
-                {contents: sampleBundle(UPLOADED, version), fileName, mimeType: 'application/java-archive'},
-                {force: true}
-            );
-            cy.contains(fileName).should('be.visible');
-            cy.contains('button', 'Deploy').should('not.be.disabled').click();
-            cy.contains(`Module ${fileName} deployed successfully`, {timeout: 60000}).should('be.visible');
-            cy.contains('✅').should('be.visible');
+        deployFromUploadDialog(fileName, sampleBundle(UPLOADED, version)).then(answer => {
+            expect(answer.status).to.equal(200);
+            expect(answer.message).to.equal(`Module ${fileName} deployed successfully`);
         });
     };
 
@@ -91,13 +93,13 @@ describe('Admin UI calls to the module endpoints', () => {
     it('deploys a module jar from the upload dialog', () => {
         visitPage();
         uploadThroughDialog(FIRST);
-        installedVersions(UPLOADED).should('deep.equal', [FIRST]);
+        installedVersions(UPLOADED).should('deep.equal', [started(FIRST)]);
     });
 
     it('upgrades the module from the upload dialog and removes the older version', () => {
         visitPage();
         uploadThroughDialog(SECOND);
-        installedVersions(UPLOADED).should('deep.equal', [SECOND]);
+        installedVersions(UPLOADED).should('deep.equal', [started(SECOND)]);
     });
 
     it('installs a stored version again and removes the other version', () => {
@@ -111,7 +113,7 @@ describe('Admin UI calls to the module endpoints', () => {
                 expect(response?.data?.admin?.modulesManagement?.installBundleFromJcr).to.contain('installed successfully');
             });
         });
-        installedVersions(UPLOADED).should('deep.equal', [FIRST]);
+        installedVersions(UPLOADED).should('deep.equal', [started(FIRST)]);
     });
 
     describe('session requests', () => {
