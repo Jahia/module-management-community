@@ -1165,15 +1165,10 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         validateOsgiBundle(tempFile, fileName);
         String safeFileName = sanitizeForLog(fileName);
         try {
-            String yamlScript = "- installBundle:\n" +
-                    YAML_URL_PREFIX + tempFile.toURI() + "'\n" +
-                    YAML_AUTOSTART_TRUE +
-                    "  uninstallPreviousVersion: true\n" +
-                    "  ignoreChecks: true\n" +
-                    "- karafCommand: \"log:log 'Bundle " + safeFileName.replace("'", "\\'") + " installed from JCR rollback'\"\n";
-            provisioningManager.executeScript(yamlScript, YAML_FORMAT);
+            SnapshotBundleInstaller.Result installResult = newLocalBundleInstaller().installStoredVersion(tempFile);
             if (logger.isInfoEnabled()) {
-                logger.info("Bundle {} installed from JCR path: {}", safeFileName, sanitizeForLog(jcrPath));
+                logger.info("Bundle {} from JCR path {}: {} installed, {} already installed",
+                        safeFileName, sanitizeForLog(jcrPath), installResult.getDeployed(), installResult.getSkipped());
             }
         } finally {
             FileUtils.deleteQuietly(tempFile);
@@ -1474,18 +1469,18 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                 validateOsgiBundle(tempFile, fileName);
             }
 
-            String yamlScript = YAML_INSTALL_OR_UPGRADE +
-                    YAML_URL_PREFIX + (isTgz ? "js:" : "") + tempFile.toURI() + "'\n" +
-                    YAML_AUTOSTART_TRUE +
-                    "  uninstallPreviousVersion: true\n" +
-                    "  ignoreChecks: false\n" +
-                    "- karafCommand: \"log:log 'Module " + fileName.replace("'", "\\'") + " deployed via upload'\"\n";
-
-            provisioningManager.executeScript(yamlScript, YAML_FORMAT);
+            SnapshotBundleInstaller.Result result = newLocalBundleInstaller().installUpload(tempFile);
+            invalidateUpdatesCache();
+            if (result.getDeployed() == 0) {
+                if (logger.isInfoEnabled()) {
+                    logger.info("Module {} uploaded: this version or a more recent one is already installed",
+                            sanitizeForLog(fileName));
+                }
+                return "Module " + fileName + " is already installed in this version or a more recent one";
+            }
             if (logger.isInfoEnabled()) {
                 logger.info("Module {} deployed successfully via upload", sanitizeForLog(fileName));
             }
-            invalidateUpdatesCache();
             return "Module " + fileName + " deployed successfully";
         } finally {
             FileUtils.deleteQuietly(tempFile);
@@ -1504,7 +1499,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
         // SECURITY: this endpoint executes an admin-supplied Jahia provisioning script verbatim.
         // That is by design — it mirrors Jahia's own provisioning tooling — and is gated behind the
-        // upload permission plus non-session authentication enforced in the servlet. Because the raw
+        // upload permission and the authentication rules enforced in the servlet. Because the raw
         // script may contain arbitrary provisioning operations, this method must never be exposed to
         // lower-privileged callers.
         String yamlContent = new String(StoreIndexHttpFetcher.readBounded(yamlStream, MAX_UPLOAD_BYTES), StandardCharsets.UTF_8);
@@ -1670,6 +1665,10 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     }
 
     // -- helpers --
+
+    private LocalBundleInstaller newLocalBundleInstaller() throws IOException {
+        return new LocalBundleInstaller(new ModuleManagerBundleOperations(getModuleManager(), bundleContext));
+    }
 
     private static ModuleManager getModuleManager() throws IOException {
         ModuleManager moduleManager = BundleUtils.getOsgiService(ModuleManager.class, null);
