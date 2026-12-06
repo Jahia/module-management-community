@@ -339,7 +339,8 @@ describe('Upload / Download module functionality', () => {
                 expect(interception.request.url).to.include('embedAll=');
                 expect(interception.response.statusCode).to.be.oneOf([200, 204]);
             });
-            cy.get('[data-testid="export-modules-dialog"]').should('not.exist');
+            // The dialog closes once the browser has saved the download, which can take longer than the default wait
+            cy.get('[data-testid="export-modules-dialog"]', {timeout: 60000}).should('not.exist');
         });
 
         it('export URL includes all three types when all checkboxes are checked', () => {
