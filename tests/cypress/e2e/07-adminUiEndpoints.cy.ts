@@ -11,6 +11,7 @@
  */
 import {sampleBundle} from '../support/snapshotArchive';
 import {deployFromUploadDialog} from '../support/moduleUpload';
+import {BUNDLE_ACTIVE, waitForInstalledVersions} from '../support/installedModules';
 
 describe('Admin UI calls to the module endpoints', () => {
     const adminPath = '/jahia/administration/module-management-community';
@@ -23,21 +24,12 @@ describe('Admin UI calls to the module endpoints', () => {
     const UPLOADED = 'org.jahia.test.ui-upload';
     const FIRST = '1.0.0';
     const SECOND = '1.1.0';
-    // OSGi Bundle.ACTIVE, as installedModules reports it after the version
-    const BUNDLE_ACTIVE = 32;
 
     const visitPage = () => {
         cy.login();
         cy.visit(adminPath);
         cy.get(root, {timeout: 10000}).should('be.visible');
     };
-
-    /** Installed "version:state" entries of a bundle, e.g. "1.0.0:32" */
-    const installedVersions = (symbolicName: string): Cypress.Chainable<string[]> =>
-        cy.apollo({queryFile: 'graphql/query/getInstalledModules.graphql'})
-            .then(response => ((response?.data?.admin?.modulesManagement?.installedModules ?? []) as string[])
-                .filter(entry => entry.startsWith(`${symbolicName}/`))
-                .map(entry => entry.substring(symbolicName.length + 1)));
 
     const started = (version: string) => `${version}:${BUNDLE_ACTIVE}`;
 
@@ -93,13 +85,13 @@ describe('Admin UI calls to the module endpoints', () => {
     it('deploys a module jar from the upload dialog', () => {
         visitPage();
         uploadThroughDialog(FIRST);
-        installedVersions(UPLOADED).should('deep.equal', [started(FIRST)]);
+        waitForInstalledVersions(UPLOADED, [started(FIRST)]);
     });
 
     it('upgrades the module from the upload dialog and removes the older version', () => {
         visitPage();
         uploadThroughDialog(SECOND);
-        installedVersions(UPLOADED).should('deep.equal', [started(SECOND)]);
+        waitForInstalledVersions(UPLOADED, [started(SECOND)]);
     });
 
     it('installs a stored version again and removes the other version', () => {
@@ -113,7 +105,7 @@ describe('Admin UI calls to the module endpoints', () => {
                 expect(response?.data?.admin?.modulesManagement?.installBundleFromJcr).to.contain('installed successfully');
             });
         });
-        installedVersions(UPLOADED).should('deep.equal', [started(FIRST)]);
+        waitForInstalledVersions(UPLOADED, [started(FIRST)]);
     });
 
     describe('session requests', () => {
