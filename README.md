@@ -163,7 +163,7 @@ The module provides a comprehensive GraphQL API under `admin.modulesManagement` 
   - Installs one or more store modules (latest compatible non-SNAPSHOT version) in a single provisioning execution
 
 - **`installBundleFromJcr(jcrPath: String): String`**
-  - Installs a bundle version from JCR (useful for rollback to previous versions stored in `/module-management/bundles/`)
+  - Installs a bundle version from JCR (useful for rollback to previous versions stored in `/module-management/bundles/`) through the Jahia module manager, then removes the other installed versions. The mutation answers an error when the version cannot be installed
 
 - **`importModule(bundleId: Long, force: Boolean): String`**
   - Imports a module from the file system into the OSGi framework
@@ -232,11 +232,15 @@ The module exposes three REST servlets for file-based operations:
 
 All REST endpoints are gated by the `provisioningAccess` permission (see Security below).
 
+The upload installs a `.jar` module, or a `.tgz` JavaScript module package, through the Jahia module manager, as `installOrUpgradeBundle` does: it starts the module and removes its older versions. When the same release or a more recent version is installed, the answer says so and nothing is deployed. When the module cannot be installed, the answer is `500` `{"error":"Module deployment failed"}`. A `.yaml` file is run as a provisioning script.
+
 The import accepts bundle installation entries only (`installBundle`, `installAndStartBundle`, `installOrUpgradeBundle`). It installs the bundles through the Jahia module manager, with the provisioning semantics of these entries: a bundle version that is already installed is skipped unless `forceUpdate` is set, and `installOrUpgradeBundle` skips a bundle when a more recent version is installed. The answer is `200` with the number of deployed and skipped bundles, or `500` `{"error":"Import failed"}` when the script is refused or a bundle cannot be installed. The server log gives the detail.
 
 ### Calling the export and import endpoints from a script
 
-The API scope that grants `/export` and `/import` applies to requests whose `Origin` (or `Referer`) header names the Jahia host. A script that calls them with basic authentication must send this header, with the scheme, host and port of the request URL. Without it, the endpoints answer `401`. A session cookie is not accepted as the credential.
+The API scope that grants `/export` and `/import` applies to requests whose `Origin` (or `Referer`) header names the Jahia host. A script that calls them with basic authentication must send this header, with the scheme, host and port of the request URL. Without it, the endpoints answer `401`.
+
+A request signed in with the Jahia session cookie, as the admin UI sends it, is accepted when it carries the `X-Requested-With: XMLHttpRequest` header and an `Origin` (or `Referer`) header that names the Jahia host. Any other session request answers `401`.
 
 ```
 curl -u admin -H 'Origin: https://jahia.example.com' -o snapshot.zip \

@@ -13,6 +13,9 @@ import javax.servlet.http.HttpServletResponse;
 final class ServletSupport {
 
     static final String ORIGIN_HEADER = "Origin";
+    static final String REFERER_HEADER = "Referer";
+    static final String REQUESTED_WITH_HEADER = "X-Requested-With";
+    static final String XML_HTTP_REQUEST = "XMLHttpRequest";
     static final String CONTENT_TYPE_JSON = "application/json;charset=UTF-8";
     static final String ERROR_AUTH_REQUIRED = "{\"error\":\"Authentication required\"}";
     static final String ERROR_MULTIPART_REQUIRED = "{\"error\":\"Multipart request required\"}";
@@ -39,8 +42,23 @@ final class ServletSupport {
     }
 
     /**
-     * Returns {@code true} when {@code origin} (a value such as {@code https://host:443})
-     * matches the scheme/host/port the current request was served on.
+     * Returns {@code true} when the request is a script call made by a page of this server: it
+     * carries {@code X-Requested-With: XMLHttpRequest}, and its {@code Origin} header (or, when the
+     * browser sends none, its {@code Referer} header) names the scheme, host and port the request
+     * was served on.
+     */
+    static boolean isSameOriginScriptCall(HttpServletRequest request) {
+        if (!XML_HTTP_REQUEST.equalsIgnoreCase(request.getHeader(REQUESTED_WITH_HEADER))) {
+            return false;
+        }
+        String origin = request.getHeader(ORIGIN_HEADER);
+        String source = origin != null ? origin : request.getHeader(REFERER_HEADER);
+        return source != null && isSameOrigin(request, source);
+    }
+
+    /**
+     * Returns {@code true} when {@code origin} (a value such as {@code https://host:443}, or a
+     * full URL whose path is ignored) matches the scheme/host/port the current request was served on.
      */
     private static boolean isSameOrigin(HttpServletRequest request, String origin) {
         try {

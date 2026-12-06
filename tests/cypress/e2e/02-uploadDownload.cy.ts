@@ -7,25 +7,22 @@
  * Generate script dialog — Generate a provisioning YAML/cURL script.
  * DryRun result dialog  — YAML ↔ cURL view toggle after generating a script.
  *
- * Integration tests (sections 12 & 14) download real JARs from store.jahia.com.
- * The test module and versions are configurable via Cypress environment variables:
- *
- *   STORE_TEST_MODULE   symbolic name of the module to install   (default: "healthcheck")
- *   STORE_VERSION_1     first version to deploy                  (default: "3.4.0")
- *   STORE_VERSION_2     second version to deploy (upgrade/test)  (default: "3.3.0")
+ * Section 12 deploys two versions of one small sample Jahia module, built in the browser by
+ * support/snapshotArchive.ts, through the Upload dialog.
  */
+import {sampleBundle} from '../support/snapshotArchive';
+import {deployFromUploadDialog} from '../support/moduleUpload';
 
 describe('Upload / Download module functionality', () => {
     const adminPath = '/jahia/administration/module-management-community';
     const root = '#module-management-community-root';
     const nameFilterPlaceholder = 'Filter by bundle symbolic name';
 
-    const STORE_MODULE: string = (Cypress.env('STORE_TEST_MODULE') as string) || 'healthcheck';
-    const STORE_VERSION_1: string = (Cypress.env('STORE_VERSION_1') as string) || '3.4.0';
-    const STORE_VERSION_2: string = (Cypress.env('STORE_VERSION_2') as string) || '3.3.0';
-
-    const storeJarUrl = (moduleName: string, version: string) =>
-        `https://store.jahia.com/contents/modules-repository/org/jahia/modules/${moduleName}/${version}/${moduleName}-${version}.jar`;
+    const SAMPLE_MODULE = 'org.jahia.test.upload-sample';
+    const SAMPLE_VERSION_1 = '3.4.0';
+    const SAMPLE_VERSION_2 = '3.3.0';
+    // OSGi Bundle.ACTIVE, as installedModules reports it after the version
+    const BUNDLE_ACTIVE = 32;
 
     // ---------------------------------------------------------------------------
     // Helpers
@@ -181,138 +178,61 @@ describe('Upload / Download module functionality', () => {
     });
 
     // ===========================================================================
-    // 12. DEPLOY FROM store.jahia.com (integration — requires internet access)
+    // 12. DEPLOY TWO VERSIONS OF ONE MODULE FROM THE UPLOAD DIALOG
     // ===========================================================================
 
-    describe(`Deploy module from store.jahia.com (${STORE_MODULE})`, () => {
-        after(() => {
-            uninstallModule(STORE_MODULE, STORE_VERSION_1);
-            uninstallModule(STORE_MODULE, STORE_VERSION_2);
-        });
+    describe(`Deploy two versions of ${SAMPLE_MODULE} from the Upload dialog`, () => {
+        /** Installed "version:state" entries of the sample module, e.g. "3.4.0:32" */
+        const installedSampleVersions = (): Cypress.Chainable<string[]> =>
+            cy.apollo({queryFile: 'graphql/query/getInstalledModules.graphql'})
+                .then(response => ((response?.data?.admin?.modulesManagement?.installedModules ?? []) as string[])
+                    .filter((entry: string) => entry.startsWith(`${SAMPLE_MODULE}/`))
+                    .map((entry: string) => entry.substring(SAMPLE_MODULE.length + 1)));
 
-        it(`deploys ${STORE_MODULE} v${STORE_VERSION_1} via the Upload dialog`, () => {
+        /** Deploys a version from the Upload dialog and checks the answer of the server */
+        const uploadSample = (version: string, expectedMessage: string) => {
+            const fileName = `${SAMPLE_MODULE}-${version}.jar`;
+            openUploadDialog();
+            deployFromUploadDialog(fileName, sampleBundle(SAMPLE_MODULE, version)).then(answer => {
+                expect(answer.status).to.equal(200);
+                expect(answer.message).to.equal(expectedMessage);
+            });
+        };
+
+        const removeSample = () => {
+            uninstallModule(SAMPLE_MODULE, SAMPLE_VERSION_1);
+            uninstallModule(SAMPLE_MODULE, SAMPLE_VERSION_2);
+        };
+
+        before(removeSample);
+        after(removeSample);
+
+        it(`deploys ${SAMPLE_MODULE} v${SAMPLE_VERSION_1} via the Upload dialog and starts it`, () => {
             visitPage();
-            cy.task<number[] | null>('downloadFile', {url: storeJarUrl(STORE_MODULE, STORE_VERSION_1)}).then(bytes => {
-                if (!bytes) {
-                    cy.log(`Skipping: ${STORE_MODULE}-${STORE_VERSION_1}.jar not available at store URL`);
-                    return;
-                }
-
-                openUploadDialog();
-                cy.get('[data-testid="upload-module-dialog"]').within(() => {
-                    cy.get('input[type="file"]').selectFile(
-                        {
-                            contents: Cypress.Buffer.from(bytes),
-                            fileName: `${STORE_MODULE}-${STORE_VERSION_1}.jar`,
-                            mimeType: 'application/java-archive'
-                        },
-                        {force: true}
-                    );
-                    cy.contains(`${STORE_MODULE}-${STORE_VERSION_1}.jar`).should('be.visible');
-                    cy.contains('button', 'Deploy').should('not.be.disabled').click();
-                    cy.contains('✅', {timeout: 60000}).should('be.visible');
-                });
-            });
+            uploadSample(SAMPLE_VERSION_1, `Module ${SAMPLE_MODULE}-${SAMPLE_VERSION_1}.jar deployed successfully`);
+            installedSampleVersions().should('deep.equal', [`${SAMPLE_VERSION_1}:${BUNDLE_ACTIVE}`]);
         });
 
-        it(`deployed ${STORE_MODULE} v${STORE_VERSION_1} appears in the installed modules list`, () => {
-            cy.apollo({
-                queryFile: 'graphql/query/getInstalledModules.graphql'
-            }).then(response => {
-                const modules: string[] =
-                    response?.data?.admin?.modulesManagement?.installedModules ?? [];
-                const installed = modules.some((e: string) =>
-                    e.startsWith(`${STORE_MODULE}/${STORE_VERSION_1}`)
-                );
-                if (!installed) {
-                    cy.log(`Skipping: ${STORE_MODULE} v${STORE_VERSION_1} was not deployed — skipping UI check`);
-                    return;
-                }
-
-                visitPage();
-                filterByName(STORE_MODULE);
-                cy.contains('tr', STORE_MODULE, {timeout: 15000}).should('be.visible');
-                cy.get('tbody').should('contain.text', STORE_VERSION_1);
-            });
-        });
-
-        it(`deploys ${STORE_MODULE} v${STORE_VERSION_2} (second version) via the Upload dialog`, () => {
+        it(`lists ${SAMPLE_MODULE} v${SAMPLE_VERSION_1} in the installed modules table`, () => {
             visitPage();
-            cy.task<number[] | null>('downloadFile', {url: storeJarUrl(STORE_MODULE, STORE_VERSION_2)}).then(bytes => {
-                if (!bytes) {
-                    cy.log(`Skipping: ${STORE_MODULE}-${STORE_VERSION_2}.jar not available at store URL`);
-                    return;
-                }
-
-                openUploadDialog();
-                cy.get('[data-testid="upload-module-dialog"]').within(() => {
-                    cy.get('input[type="file"]').selectFile(
-                        {
-                            contents: Cypress.Buffer.from(bytes),
-                            fileName: `${STORE_MODULE}-${STORE_VERSION_2}.jar`,
-                            mimeType: 'application/java-archive'
-                        },
-                        {force: true}
-                    );
-                    cy.contains(`${STORE_MODULE}-${STORE_VERSION_2}.jar`).should('be.visible');
-                    cy.contains('button', 'Deploy').should('not.be.disabled').click();
-                    cy.contains('✅', {timeout: 60000}).should('be.visible');
-                });
-            });
+            filterByName(SAMPLE_MODULE);
+            cy.contains('tr', SAMPLE_MODULE, {timeout: 15000}).should('be.visible');
+            cy.get('tbody').should('contain.text', SAMPLE_VERSION_1);
         });
 
-        it(`both v${STORE_VERSION_1} and v${STORE_VERSION_2} of ${STORE_MODULE} are visible in the list`, () => {
-            cy.apollo({
-                queryFile: 'graphql/query/getInstalledModules.graphql'
-            }).then(response => {
-                const modules: string[] =
-                    response?.data?.admin?.modulesManagement?.installedModules ?? [];
-                const v1Installed = modules.some((e: string) =>
-                    e.startsWith(`${STORE_MODULE}/${STORE_VERSION_1}`)
-                );
-                const v2Installed = modules.some((e: string) =>
-                    e.startsWith(`${STORE_MODULE}/${STORE_VERSION_2}`)
-                );
-                if (!v1Installed || !v2Installed) {
-                    cy.log(
-                        `Skipping: not both versions deployed ` +
-                        `(v1=${v1Installed}, v2=${v2Installed}) — skipping UI check`
-                    );
-                    return;
-                }
-
-                visitPage();
-                filterByName(STORE_MODULE);
-                cy.get('tbody', {timeout: 15000}).should('contain.text', STORE_VERSION_1);
-                cy.get('tbody').should('contain.text', STORE_VERSION_2);
-            });
+        it(`answers that ${SAMPLE_MODULE} is already installed when v${SAMPLE_VERSION_2} is uploaded after v${SAMPLE_VERSION_1}`, () => {
+            visitPage();
+            uploadSample(SAMPLE_VERSION_2,
+                `Module ${SAMPLE_MODULE}-${SAMPLE_VERSION_2}.jar is already installed in this version or a more recent one`);
         });
 
-        it(`the GraphQL API confirms both versions of ${STORE_MODULE} are installed`, () => {
-            cy.apollo({
-                queryFile: 'graphql/query/getInstalledModules.graphql'
-            }).then(response => {
-                const modules: string[] =
-                    response?.data?.admin?.modulesManagement?.installedModules ?? [];
-                const v1Found = modules.some((e: string) =>
-                    e.startsWith(`${STORE_MODULE}/${STORE_VERSION_1}`)
-                );
-                const v2Found = modules.some((e: string) =>
-                    e.startsWith(`${STORE_MODULE}/${STORE_VERSION_2}`)
-                );
-                if (!v1Found && !v2Found) {
-                    cy.log(`Skipping: neither version of ${STORE_MODULE} was deployed`);
-                    return;
-                }
-
-                if (v1Found) {
-                    expect(v1Found, `${STORE_MODULE} v${STORE_VERSION_1} should be installed`).to.be.true;
-                }
-
-                if (v2Found) {
-                    expect(v2Found, `${STORE_MODULE} v${STORE_VERSION_2} should be installed`).to.be.true;
-                }
-            });
+        it(`keeps ${SAMPLE_MODULE} v${SAMPLE_VERSION_1} and does not install v${SAMPLE_VERSION_2}`, () => {
+            installedSampleVersions().should('deep.equal', [`${SAMPLE_VERSION_1}:${BUNDLE_ACTIVE}`]);
+            visitPage();
+            filterByName(SAMPLE_MODULE);
+            cy.contains('tr', SAMPLE_MODULE, {timeout: 15000}).should('be.visible');
+            cy.get('tbody').should('contain.text', SAMPLE_VERSION_1);
+            cy.get('tbody').should('not.contain.text', SAMPLE_VERSION_2);
         });
     });
 
