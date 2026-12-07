@@ -509,29 +509,19 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         }
 
         SettingsBean settingsBean = SettingsBean.getInstance();
+        // A server that checks nothing drops the time of an earlier check, so no page reads its empty answer as a check.
         if (settingsBean.isMaintenanceMode() || settingsBean.isReadOnlyMode() || settingsBean.isFullReadOnlyMode()) {
             logger.warn(SERVICE_IS_NOT_AVAILABLE_IN_READ_ONLY_MODE);
+            updatesSnapshot.set(EMPTY_SNAPSHOT);
             return Collections.emptySet();
         }
         if (!settingsBean.isProcessingServer()) {
             logger.warn("ModuleManagementCommunityService is available only on processing servers");
+            updatesSnapshot.set(EMPTY_SNAPSHOT);
             return Collections.emptySet();
         }
 
-        // Build into a local map and publish atomically once fully populated (thread-safe).
-        Map<String, String> updates = new HashMap<>();
-
-        // ── Fast path: JSON store index for Jahia modules ────────────────────────
-        checkJahiaModulesAgainstStoreIndex(updates);
-
-        // ── Slow path: Maven for plain OSGi bundles (only when caller asks) ───────
-        if (!jahiaOnly) {
-            checkMaven(updates);
-        }
-
-        Map<String, String> published = Collections.unmodifiableMap(updates);
-        // Publish map + timestamp together so readers never see a fresh map with a stale time.
-        updatesSnapshot.set(new UpdatesSnapshot(published, Instant.now()));
+        Map<String, String> published = checkUpdates(jahiaOnly);
 
         Set<String> filteredUpdates = getFilteredUpdates(published, filters, patterns);
         Set<String> availableUpdates = filteredUpdates != null ? filteredUpdates : new HashSet<>(published.keySet());
@@ -550,6 +540,30 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             });
         }
         return availableUpdates;
+    }
+
+    /**
+     * Checks the installed modules against the store index, and against Maven unless {@code jahiaOnly}, then
+     * publishes the result with the time of the check. With an empty store index and no Maven check, nothing was
+     * checked: the cache is cleared and keeps no time, and the next call checks again.
+     */
+    Map<String, String> checkUpdates(boolean jahiaOnly) {
+        // Build into a local map and publish atomically once fully populated (thread-safe).
+        Map<String, String> updates = new HashMap<>();
+
+        // ── Fast path: JSON store index for Jahia modules ────────────────────────
+        boolean checked = checkJahiaModulesAgainstStoreIndex(updates);
+
+        // ── Slow path: Maven for plain OSGi bundles (only when caller asks) ───────
+        if (!jahiaOnly) {
+            checkMaven(updates);
+            checked = true;
+        }
+
+        Map<String, String> published = Collections.unmodifiableMap(updates);
+        // Publish map + timestamp together so readers never see a fresh map with a stale time.
+        updatesSnapshot.set(checked ? new UpdatesSnapshot(published, Instant.now()) : EMPTY_SNAPSHOT);
+        return published;
     }
 
     private void checkMaven(Map<String, String> updates) {
@@ -580,12 +594,14 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     /**
      * Scan all ACTIVE Jahia module bundles and compare their version against the store index.
      * Populates the {@code updates} map for entries where a newer non-SNAPSHOT version exists.
+     *
+     * @return false when the store index is empty, as while it loads after the activation: nothing was checked
      */
-    private void checkJahiaModulesAgainstStoreIndex(Map<String, String> updates) {
+    private boolean checkJahiaModulesAgainstStoreIndex(Map<String, String> updates) {
         if (storeModuleIndex.get().isEmpty()) {
             logger.warn("Store module index is empty — Jahia module update detection skipped. " +
                     "Call refreshStoreIndex() to populate the index.");
-            return;
+            return false;
         }
         VersionScheme vs = new GenericVersionScheme();
         int found = 0;
@@ -603,6 +619,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             }
         }
         logger.info("Store index check complete: {} update(s) found across Jahia modules", found);
+        return true;
     }
 
     private boolean lookupBundle(Bundle bundle, String symbolicName, VersionScheme vs, Map<String, String> updates) {
@@ -717,7 +734,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     /**
      * Load the bundled (classpath) copy of the store module list as an offline fallback.
      */
-    private void loadBundledStoreIndex() {
+    void loadBundledStoreIndex() {
         URL resource = getClass().getClassLoader().getResource("modules-repository.moduleList.json");
         if (resource == null) {
             logger.warn("Bundled store module list not found in classpath — update index will remain empty");
