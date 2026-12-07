@@ -15,6 +15,8 @@ import {useAnnounce} from './StatusAnnouncer';
 import {buildModuleColumns} from './moduleColumns';
 import {ModulesActionBar} from './ModulesActionBar';
 import {ModuleFilters} from './filters/ModuleFilters';
+import {UpdateSummary} from './UpdateSummary';
+import {updateJump} from '../utils/updateJump';
 import {UploadModuleDialog} from './UploadModuleDialog';
 import {ExportModulesDialog} from './ExportModulesDialog';
 import {DryRunResultDialog} from './DryRunResultDialog';
@@ -130,16 +132,20 @@ const ModuleManagementCommunityApp = () => {
         return (modulesManagement?.installedModules || [])
             .filter(m => m && m.includes('/') && m.includes(':'))
             .map(parseEntry)
-            .map(({name, version, value}) => ({
-                id: `${name}/${version}`,
-                name,
-                version,
-                state: toStateName(value),
-                type: bundleTypes[name] || 'bundle',
-                available: updates.find(u => u.name === name && u.version === version)?.available || '',
-                clusterNodes: '',
-                actions: ''
-            }));
+            .map(({name, version, value}) => {
+                const available = updates.find(u => u.name === name && u.version === version)?.available || '';
+                return {
+                    id: `${name}/${version}`,
+                    name,
+                    version,
+                    state: toStateName(value),
+                    type: bundleTypes[name] || 'bundle',
+                    available,
+                    jump: available ? updateJump(version, available) : null,
+                    clusterNodes: '',
+                    actions: ''
+                };
+            });
     }, [modulesManagement, updates]);
 
     const states = useMemo(() => [...new Set(modules.map(m => m.state))].sort(), [modules]);
@@ -208,6 +214,12 @@ const ModuleManagementCommunityApp = () => {
 
     const clearFilters = () => {
         setFilters(DEFAULT_FILTERS);
+        setCurrentPage(1);
+    };
+
+    // The summary counts every installed module, so its button drops the other filters to show each one it counted.
+    const showJump = jump => {
+        setFilters({...DEFAULT_FILTERS, jumps: [jump]});
         setCurrentPage(1);
     };
 
@@ -437,6 +449,7 @@ const ModuleManagementCommunityApp = () => {
                 {/* The admin shell holds the main landmark, so the table area is a named region inside it. */}
                 <section className={styles.tableArea} aria-labelledby={TABLE_HEADING_ID}>
                     <h2 id={TABLE_HEADING_ID} className={styles.srOnly}>{t('label.table.title')}</h2>
+                    {updatesData && !error && <UpdateSummary modules={modules} lastUpdate={lastUpdate} onShowJump={showJump}/>}
                     <ModuleFilters filters={filters} states={states} hasUpdates={updates.length > 0} onChange={changeFilter}/>
                     {content}
                 </section>

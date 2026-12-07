@@ -204,7 +204,12 @@
       },
       "uninstallPrevious": "Uninstall previous version",
       "uninstallPreviousDesc": "Asks Jahia to remove the previously installed version of each module. Jahia removes it whatever this option says, even when the new version does not start.",
-      "updatesOnly": "Show updates only"
+      "updatesOnly": "Show updates only",
+      "jump": {
+        "major": "Major updates",
+        "minor": "Minor updates",
+        "patch": "Patch updates"
+      }
     },
     "lastUpdate": "Latest updates checked at {{date}}",
     "loading": "Loading...",
@@ -465,6 +470,17 @@
     },
     "serverStatus": {
       "title": "Server status"
+    },
+    "summary": {
+      "available": "Updates available: {{count}}",
+      "none": "No update available",
+      "jump": "{{count}} {{jump}}",
+      "showJump": "{{count}} {{jump}}: show the modules with a {{jump}} update"
+    },
+    "updateJump": {
+      "major": "major",
+      "minor": "minor",
+      "patch": "patch"
     },
     "filters": {
       "type": "Type",

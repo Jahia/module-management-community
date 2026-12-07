@@ -98,7 +98,19 @@ Changing the type filter resets the pagination back to page 1.
 
 When at least one update is available, the **Available version** column header displays a toggle switch labelled *Updates only*. Enabling it hides every module that has neither a direct update nor a dependent-module update available, making it easy to focus on what needs upgrading.
 
-> **Note:** All three filters (name, type, updates-only) are applied simultaneously, so only rows that satisfy every active filter are shown.
+The same **Updates** filter lists the kinds of update: *Major updates*, *Minor updates* and *Patch updates*. A checked kind keeps the modules whose own update is of that kind, and several checked kinds keep the modules of any of them.
+
+> **Note:** All the filters (name, type, updates-only, kind of update) are applied simultaneously, so only rows that satisfy every active filter are shown.
+
+## Update summary
+
+A line above the filters counts the installed modules with an update, and the updates of each kind. It also gives the time of the last check of the store.
+
+The kind of an update comes from the first number that goes up, from the installed version to the available one. The first number gives a **major** update, the second a **minor** update, the third a **patch** update. A major update can break a site, so its chip in the **Available version** column has a warning color. An update whose numbers do not go up has no kind, as from `1.2.0-SNAPSHOT` to `1.2.0`. The summary counts it, and no kind filter keeps it.
+
+Each kind in the summary is a button: it clears the other filters and shows the modules with that kind of update.
+
+A server that checks no update shows no summary, because no check found that every module is up to date. That is the case of a browsing node of a cluster, and of a server in maintenance or read-only mode.
 
 ## GraphQL API
 

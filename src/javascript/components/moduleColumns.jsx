@@ -4,6 +4,7 @@ import {Chip, Loader, Typography} from '@jahia/moonstone';
 import * as PropTypes from 'prop-types';
 import {dependentUpdatesOf, useBundleRow} from '../hooks/useBundleRow';
 import {stateLabel, stateTone, typeLabel} from '../utils/moduleStates';
+import {UPDATE_JUMPS} from '../utils/updateJump';
 import ClusterDeploymentStatus from './ClusterDeploymentStatus';
 import RowActions from './RowActions';
 import StatusDot from './StatusDot';
@@ -14,7 +15,8 @@ const moduleShape = PropTypes.shape({
     version: PropTypes.string.isRequired,
     state: PropTypes.string,
     type: PropTypes.string,
-    available: PropTypes.string
+    available: PropTypes.string,
+    jump: PropTypes.oneOf([...UPDATE_JUMPS, null])
 });
 
 const NameCell = ({module}) => {
@@ -36,6 +38,12 @@ const AvailableCell = ({module, updates}) => {
     return (
         <div className={styles.badges}>
             {module.available && <Chip label={module.available} color="accent"/>}
+            {module.jump && (
+                <Chip label={t(`label.updateJump.${module.jump}`)}
+                      color={module.jump === 'major' ? 'warning' : 'default'}
+                      data-testid="update-jump"
+                      data-jump={module.jump}/>
+            )}
             {dependents.length > 0 && (
                 <Chip label={t('label.table.cells.dependent', {modules: dependents.join(', '), interpolation: {escapeValue: false}})} color="accent"/>
             )}

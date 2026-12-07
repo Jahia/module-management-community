@@ -4,10 +4,13 @@ import {Input} from '@jahia/moonstone';
 import {useTranslation} from 'react-i18next';
 import {FilterCheckbox, FilterChip} from './FilterChip';
 import {BUNDLE_TYPES} from '../../utils/moduleFilters';
+import {UPDATE_JUMPS} from '../../utils/updateJump';
 import {stateLabel, typeLabel} from '../../utils/moduleStates';
 import styles from './Filters.scss';
 
 const toggleValue = (values, value) => (values.includes(value) ? values.filter(v => v !== value) : [...values, value]);
+
+const isDefaultUpdatesFilter = filters => !filters.updatesOnly && filters.jumps.length === 0;
 
 /** The name filter stays open in the filter row, and the table follows each key the user types. */
 const NameFilter = ({filters, onChange}) => {
@@ -80,19 +83,36 @@ const StateFilter = ({filters, states, onChange, ...chip}) => {
     );
 };
 
+/** "Updates only" and the kinds of update share one chip, in the order of the editor. */
+const updatesFilterValue = (t, filters) => [
+    ...(filters.updatesOnly ? [t('label.filters.updatesValue')] : []),
+    ...UPDATE_JUMPS.filter(jump => filters.jumps.includes(jump)).map(jump => t(`label.updateJump.${jump}`))
+].join(', ');
+
 const UpdatesFilter = ({filters, onChange, ...chip}) => {
     const {t} = useTranslation('module-management-community');
     return (
         <FilterChip {...chip}
                     id="updates"
                     name={t('label.filters.updates')}
-                    value={filters.updatesOnly ? t('label.filters.updatesValue') : ''}
-                    onClear={() => onChange('updatesOnly', false)}
+                    value={updatesFilterValue(t, filters)}
+                    onClear={() => {
+                        onChange('updatesOnly', false);
+                        onChange('jumps', []);
+                    }}
         >
             <FilterCheckbox label={t('label.input.updatesOnly')}
                             isChecked={filters.updatesOnly}
                             data-testid="filter-updates"
                             onToggle={() => onChange('updatesOnly', !filters.updatesOnly)}/>
+            {UPDATE_JUMPS.map(jump => (
+                <FilterCheckbox key={jump}
+                                label={t(`label.input.jump.${jump}`)}
+                                isChecked={filters.jumps.includes(jump)}
+                                data-testid="filter-jump"
+                                data-jump={jump}
+                                onToggle={() => onChange('jumps', toggleValue(filters.jumps, jump))}/>
+            ))}
         </FilterChip>
     );
 };
@@ -115,7 +135,7 @@ export const ModuleFilters = ({filters, states, hasUpdates, onChange}) => {
             <NameFilter filters={filters} onChange={onChange}/>
             <TypeFilter {...chip('type')} filters={filters} onChange={onChange}/>
             <StateFilter {...chip('state')} filters={filters} states={states} onChange={onChange}/>
-            {(hasUpdates || filters.updatesOnly) && <UpdatesFilter {...chip('updates')} filters={filters} onChange={onChange}/>}
+            {(hasUpdates || !isDefaultUpdatesFilter(filters)) && <UpdatesFilter {...chip('updates')} filters={filters} onChange={onChange}/>}
         </div>
     );
 };
@@ -124,7 +144,8 @@ const filtersShape = PropTypes.shape({
     name: PropTypes.string.isRequired,
     types: PropTypes.arrayOf(PropTypes.string).isRequired,
     states: PropTypes.arrayOf(PropTypes.string).isRequired,
-    updatesOnly: PropTypes.bool.isRequired
+    updatesOnly: PropTypes.bool.isRequired,
+    jumps: PropTypes.arrayOf(PropTypes.oneOf(UPDATE_JUMPS)).isRequired
 });
 
 const chipPropTypes = {
