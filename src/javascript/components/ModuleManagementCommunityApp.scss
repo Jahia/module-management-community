@@ -68,6 +68,20 @@
     align-items: center;
 }
 
+/* The summary sits above the filter row, at its inner padding. */
+.updateSummary {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: var(--moon-spacing-small);
+    align-items: center;
+    padding: var(--moon-spacing-small) calc(var(--moon-spacing-small) + var(--moon-spacing-nano)) 0;
+}
+
+.updateSummaryDate {
+    margin-left: auto;
+}
+
 /* Row actions: the icon buttons show while the pointer is on the row or the focus is in it, and the ⋮ menu always shows. */
 .rowActions {
     display: flex;
