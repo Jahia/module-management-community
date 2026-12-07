@@ -15,7 +15,7 @@ describe('Module Management Community — update summary', () => {
     const testBundle = 'module-management-community';
     const nameFilterPlaceholder = 'Filter by bundle symbolic name';
 
-    type Installed = {name: string, version: string};
+    type Installed = {name: string, version: string, type: string};
     type Update = Installed & {available: string};
 
     const visitPage = () => {
@@ -31,7 +31,7 @@ describe('Module Management Community — update summary', () => {
 
     const rows = () => cy.get('[data-testid="modules-table"] tbody tr', {timeout: 15000});
 
-    /** The modules of type "module" that have one installed version, whose version starts with three numbers */
+    /** The modules and plain bundles that have one installed version, whose version starts with three numbers */
     const installedModules = (): Cypress.Chainable<Installed[]> =>
         cy.fixture('graphql/query/getInstalledModules.graphql').then(query => cy.request({
             method: 'POST',
@@ -45,11 +45,11 @@ describe('Module Management Community — update summary', () => {
             const modulesManagement = response.body?.data?.admin?.modulesManagement;
             const types = new Map((modulesManagement?.installedBundleTypes ?? [])
                 .map((entry: string) => entry.split(':') as [string, string]));
-            const installed: Installed[] = (modulesManagement?.installedModules ?? []).map((entry: string) => ({
-                name: entry.substring(0, entry.indexOf('/')),
-                version: entry.substring(entry.indexOf('/') + 1, entry.indexOf(':'))
-            }));
-            return installed.filter(module => types.get(module.name) === 'module' &&
+            const installed: Installed[] = (modulesManagement?.installedModules ?? []).map((entry: string) => {
+                const name = entry.substring(0, entry.indexOf('/'));
+                return {name, version: entry.substring(entry.indexOf('/') + 1, entry.indexOf(':')), type: types.get(name)};
+            });
+            return installed.filter(module => ['module', 'bundle'].includes(module.type) &&
                 /^\d+\.\d+\.\d+/.test(module.version) &&
                 installed.filter(other => other.name === module.name).length === 1);
         });
@@ -88,68 +88,105 @@ describe('Module Management Community — update summary', () => {
     let minor: Update;
     let patch: Update;
     let unknown: Update;
+    let older: Update;
+    let plainBundle: Update;
+    const allUpdates = () => [major, minor, patch, unknown, older, plainBundle];
+    const updatesChip = '[data-testid="filter-chip"][data-filter="updates"]';
 
     before(() => {
-        installedModules().then(modules => {
+        installedModules().then(installed => {
+            const modules = installed.filter(module => module.type === 'module');
             const self = modules.find(module => module.name === testBundle);
             const others = modules.filter(module => module.name !== testBundle);
+            // A version with a number above zero, so a lower version exists
+            const lowerable = others.slice(3).find(module => numbersOf(module.version).some(number => number > 0));
+            const bundle = installed.find(module => module.type === 'bundle');
             expect(self, `${testBundle} installed once`).to.exist;
-            expect(others.length, 'other modules installed once').to.be.at.least(3);
+            expect(others.length, 'other modules installed once').to.be.at.least(4);
+            expect(lowerable, 'a module whose version can go down').to.exist;
+            expect(bundle, 'a plain bundle installed once').to.exist;
             major = {...self, available: nextVersion(self.version, 'major')};
             minor = {...others[0], available: nextVersion(others[0].version, 'minor')};
             patch = {...others[1], available: nextVersion(others[1].version, 'patch')};
             // The same numbers, as from a snapshot to its release: an update of no kind
             unknown = {...others[2], available: numbersOf(others[2].version).join('.')};
+            // A lower version: an update of no kind, which no major chip announces
+            const numbers = numbersOf(lowerable.version);
+            const last = numbers.map(number => number > 0).lastIndexOf(true);
+            older = {...lowerable, available: numbers.map((number, position) => (position === last ? number - 1 : number)).join('.')};
+            plainBundle = {...bundle, available: nextVersion(bundle.version, 'patch')};
         });
     });
 
     it('counts the updates and each kind of update', () => {
-        withUpdates(() => [major, minor, patch, unknown]);
+        withUpdates(allUpdates);
         visitPage();
         cy.wait('@AvailableUpdatesResult');
-        cy.get('[data-testid="update-summary-total"]').should('have.text', 'Updates available: 4');
+        cy.get('[data-testid="update-summary-total"]').should('have.text', 'Updates available: 6');
         cy.get('[data-testid="update-summary-jump"]').should('have.length', 3);
         cy.get('[data-testid="update-summary-jump"][data-jump="major"]')
             .should('have.text', '1 major')
             // The accessible name starts with the visible text, so a voice command that reads the button finds it
             .and('have.attr', 'aria-label', '1 major: show the modules with a major update');
         cy.get('[data-testid="update-summary-jump"][data-jump="minor"]').should('have.text', '1 minor');
-        cy.get('[data-testid="update-summary-jump"][data-jump="patch"]').should('have.text', '1 patch');
+        cy.get('[data-testid="update-summary-jump"][data-jump="patch"]').should('have.text', '2 patch');
         cy.get('[data-testid="update-summary"]').should('contain.text', 'Latest updates checked at');
     });
 
-    it('names the kind of each update in the Available version column', () => {
-        withUpdates(() => [major, minor, patch, unknown]);
+    it('names the kind of each update in the Available version column, a major one in the warning color', () => {
+        withUpdates(allUpdates);
         visitPage();
-        [major, minor, patch].forEach(update => {
+        const kinds = [
+            {update: major, jump: 'major', tone: 'warning'},
+            {update: minor, jump: 'minor', tone: 'default'},
+            {update: patch, jump: 'patch', tone: 'default'}
+        ];
+        kinds.forEach(({update, jump, tone}) => {
             filterByName(update.name);
             rows().filter(`:contains("${update.available}")`).first()
                 .find('[data-testid="update-jump"]')
-                .should('have.attr', 'data-jump', update === major ? 'major' : update === minor ? 'minor' : 'patch');
+                .should('have.attr', 'data-jump', jump)
+                .and('have.attr', 'data-tone', tone);
         });
-        filterByName(unknown.name);
-        rows().filter(`:contains("${unknown.available}")`).first().find('[data-testid="update-jump"]').should('not.exist');
+        [unknown, older].forEach(update => {
+            filterByName(update.name);
+            rows().filter(`:contains("${update.available}")`).first().find('[data-testid="update-jump"]').should('not.exist');
+        });
     });
 
     it('a kind of update in the summary shows its modules and fills the Updates filter', () => {
-        withUpdates(() => [major, minor, patch, unknown]);
+        withUpdates(allUpdates);
         visitPage();
         filterByName(patch.name);
         cy.get('[data-testid="update-summary-jump"][data-jump="major"]').click();
         rows().should('have.length', 1).and('contain.text', major.name);
         cy.get(`input[placeholder="${nameFilterPlaceholder}"]`).should('have.value', '');
-        cy.get('[data-testid="filter-chip"][data-filter="updates"]').should('contain.text', 'major');
+        cy.get(updatesChip).should('contain.text', 'major');
     });
 
-    it('the kinds of update in the Updates filter keep their modules', () => {
-        withUpdates(() => [major, minor, patch, unknown]);
+    it('a kind of update in the summary shows each module it counted, a plain bundle included', () => {
+        withUpdates(allUpdates);
         visitPage();
-        cy.get('[data-testid="filter-chip"][data-filter="updates"] [data-testid="filter-chip-edit"]').click();
+        cy.get('[data-testid="update-summary-jump"][data-jump="patch"]').click();
+        rows().should('have.length', 2).and('contain.text', patch.name).and('contain.text', plainBundle.name);
+    });
+
+    it('the kinds of update in the Updates filter keep their modules, and its clear button drops them', () => {
+        withUpdates(allUpdates);
+        visitPage();
+        cy.get(`${updatesChip} [data-testid="filter-chip-edit"]`).click();
         cy.get('[data-testid="filter-jump"][data-jump="minor"]').click();
         cy.get('[data-testid="filter-jump"][data-jump="patch"]').click();
         cy.get('[data-testid="filter-editor-close"]').click();
+        // The default Type filter hides the plain bundle
         rows().should('have.length', 2).and('contain.text', minor.name).and('contain.text', patch.name);
-        cy.get('[data-testid="filter-chip"][data-filter="updates"]').should('contain.text', 'minor, patch');
+        cy.get(updatesChip).should('contain.text', 'minor, patch');
+
+        cy.get(`${updatesChip} [data-testid="filter-chip-clear"]`).click();
+        rows().should('have.length.greaterThan', 2).and('contain.text', major.name);
+        cy.get(`${updatesChip} [data-testid="filter-chip-clear"]`).should('not.exist');
+        cy.get(`${updatesChip} [data-testid="filter-chip-edit"]`).click();
+        cy.get('[data-testid="filter-jump"] input').each(box => expect(box, 'a kind of update').not.to.be.checked);
     });
 
     it('says so when no update is available', () => {

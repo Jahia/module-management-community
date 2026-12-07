@@ -35,14 +35,17 @@ const AvailableCell = ({module, updates}) => {
     const {t} = useTranslation('module-management-community');
     const {bundle} = useBundleRow(module);
     const dependents = dependentUpdatesOf(bundle, updates);
+    // A major update may break a site: its chip takes the warning color
+    const jumpTone = module.jump === 'major' ? 'warning' : 'default';
     return (
         <div className={styles.badges}>
             {module.available && <Chip label={module.available} color="accent"/>}
             {module.jump && (
                 <Chip label={t(`label.updateJump.${module.jump}`)}
-                      color={module.jump === 'major' ? 'warning' : 'default'}
+                      color={jumpTone}
                       data-testid="update-jump"
-                      data-jump={module.jump}/>
+                      data-jump={module.jump}
+                      data-tone={jumpTone}/>
             )}
             {dependents.length > 0 && (
                 <Chip label={t('label.table.cells.dependent', {modules: dependents.join(', '), interpolation: {escapeValue: false}})} color="accent"/>
