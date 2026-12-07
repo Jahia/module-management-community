@@ -23,6 +23,7 @@ describe('Snapshot archive import', () => {
     const BUNDLE_DEPLOYED = 'org.jahia.test.snapshot-deployed';
     const BUNDLE_WITH_CONFIGURATION = 'org.jahia.test.snapshot-configuration';
     const BUNDLE_WITH_COMMAND = 'org.jahia.test.snapshot-command';
+    const BUNDLE_WITH_ESCAPED_COMMAND = 'org.jahia.test.snapshot-escaped-command';
     const BUNDLE_BESIDE_ARCHIVE = 'org.jahia.test.snapshot-beside';
     const BUNDLE_RELATIVE_FILE = 'org.jahia.test.snapshot-relative';
     const BUNDLE_ROUND_TRIP = 'org.jahia.test.snapshot-round-trip';
@@ -30,6 +31,7 @@ describe('Snapshot archive import', () => {
         BUNDLE_DEPLOYED,
         BUNDLE_WITH_CONFIGURATION,
         BUNDLE_WITH_COMMAND,
+        BUNDLE_WITH_ESCAPED_COMMAND,
         BUNDLE_BESIDE_ARCHIVE,
         BUNDLE_RELATIVE_FILE,
         BUNDLE_ROUND_TRIP
@@ -193,6 +195,13 @@ describe('Snapshot archive import', () => {
                 '- karafCommand: "bundle:list"\n';
             importArchive(archiveWith(BUNDLE_WITH_COMMAND, script), 'sample-snapshot.zip').then(expectImportFailed);
             expectNotInstalled(BUNDLE_WITH_COMMAND);
+        });
+
+        it('answers the import error and deploys nothing when the script names a shell command with an escaped key', () => {
+            const script = installScript(`\${archiveRoot}/bundles/${jarName(BUNDLE_WITH_ESCAPED_COMMAND)}`) +
+                '- "\\u006BarafCommand": "bundle:list"\n';
+            importArchive(archiveWith(BUNDLE_WITH_ESCAPED_COMMAND, script), 'sample-snapshot.zip').then(expectImportFailed);
+            expectNotInstalled(BUNDLE_WITH_ESCAPED_COMMAND);
         });
 
         it('answers the import error when a bundle location sits beside the archive folder', () => {

@@ -12,6 +12,7 @@
  */
 import {sampleBundle} from '../support/snapshotArchive';
 import {deployFromUploadDialog} from '../support/moduleUpload';
+import {BUNDLE_ACTIVE, waitForInstalledVersions} from '../support/installedModules';
 
 describe('Upload / Download module functionality', () => {
     const adminPath = '/jahia/administration/module-management-community';
@@ -21,8 +22,6 @@ describe('Upload / Download module functionality', () => {
     const SAMPLE_MODULE = 'org.jahia.test.upload-sample';
     const SAMPLE_VERSION_1 = '3.4.0';
     const SAMPLE_VERSION_2 = '3.3.0';
-    // OSGi Bundle.ACTIVE, as installedModules reports it after the version
-    const BUNDLE_ACTIVE = 32;
 
     // ---------------------------------------------------------------------------
     // Helpers
@@ -182,13 +181,6 @@ describe('Upload / Download module functionality', () => {
     // ===========================================================================
 
     describe(`Deploy two versions of ${SAMPLE_MODULE} from the Upload dialog`, () => {
-        /** Installed "version:state" entries of the sample module, e.g. "3.4.0:32" */
-        const installedSampleVersions = (): Cypress.Chainable<string[]> =>
-            cy.apollo({queryFile: 'graphql/query/getInstalledModules.graphql'})
-                .then(response => ((response?.data?.admin?.modulesManagement?.installedModules ?? []) as string[])
-                    .filter((entry: string) => entry.startsWith(`${SAMPLE_MODULE}/`))
-                    .map((entry: string) => entry.substring(SAMPLE_MODULE.length + 1)));
-
         /** Deploys a version from the Upload dialog and checks the answer of the server */
         const uploadSample = (version: string, expectedMessage: string) => {
             const fileName = `${SAMPLE_MODULE}-${version}.jar`;
@@ -210,7 +202,7 @@ describe('Upload / Download module functionality', () => {
         it(`deploys ${SAMPLE_MODULE} v${SAMPLE_VERSION_1} via the Upload dialog and starts it`, () => {
             visitPage();
             uploadSample(SAMPLE_VERSION_1, `Module ${SAMPLE_MODULE}-${SAMPLE_VERSION_1}.jar deployed successfully`);
-            installedSampleVersions().should('deep.equal', [`${SAMPLE_VERSION_1}:${BUNDLE_ACTIVE}`]);
+            waitForInstalledVersions(SAMPLE_MODULE, [`${SAMPLE_VERSION_1}:${BUNDLE_ACTIVE}`]);
         });
 
         it(`lists ${SAMPLE_MODULE} v${SAMPLE_VERSION_1} in the installed modules table`, () => {
@@ -227,7 +219,7 @@ describe('Upload / Download module functionality', () => {
         });
 
         it(`keeps ${SAMPLE_MODULE} v${SAMPLE_VERSION_1} and does not install v${SAMPLE_VERSION_2}`, () => {
-            installedSampleVersions().should('deep.equal', [`${SAMPLE_VERSION_1}:${BUNDLE_ACTIVE}`]);
+            waitForInstalledVersions(SAMPLE_MODULE, [`${SAMPLE_VERSION_1}:${BUNDLE_ACTIVE}`]);
             visitPage();
             filterByName(SAMPLE_MODULE);
             cy.contains('tr', SAMPLE_MODULE, {timeout: 15000}).should('be.visible');
@@ -347,7 +339,8 @@ describe('Upload / Download module functionality', () => {
                 expect(interception.request.url).to.include('embedAll=');
                 expect(interception.response.statusCode).to.be.oneOf([200, 204]);
             });
-            cy.get('[data-testid="export-modules-dialog"]').should('not.exist');
+            // The dialog closes once the browser has saved the download, which can take longer than the default wait
+            cy.get('[data-testid="export-modules-dialog"]', {timeout: 60000}).should('not.exist');
         });
 
         it('export URL includes all three types when all checkboxes are checked', () => {
