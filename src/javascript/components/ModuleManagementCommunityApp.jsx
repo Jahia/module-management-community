@@ -7,7 +7,7 @@ import {Banner, Button, DataTable, EmptyData, Header, Help, LayoutContent, Paper
 import dayjs from 'dayjs';
 import styles from './ModuleManagementCommunityApp.scss';
 import {getComparator, resolveAllDependentModules} from '../utils/moduleUtils';
-import {buildModuleFilter, DEFAULT_FILTERS, isDefaultFilters, toStateName} from '../utils/moduleFilters';
+import {buildModuleFilter, BUNDLE_TYPES, DEFAULT_FILTERS, isDefaultFilters, toStateName} from '../utils/moduleFilters';
 import {useModulePreferences} from '../hooks/useModulePreferences';
 import {BUNDLE_ROW_QUERY} from '../hooks/useBundleRow';
 import {useDataTableA11y} from '../hooks/useDataTableA11y';
@@ -217,9 +217,9 @@ const ModuleManagementCommunityApp = () => {
         setCurrentPage(1);
     };
 
-    // The summary counts every installed module, so its button drops the other filters to show each one it counted.
+    // The summary counts every installed module, of every type, so its button drops the other filters to show each one it counted.
     const showJump = jump => {
-        setFilters({...DEFAULT_FILTERS, jumps: [jump]});
+        setFilters({...DEFAULT_FILTERS, types: BUNDLE_TYPES, jumps: [jump]});
         setCurrentPage(1);
     };
 
