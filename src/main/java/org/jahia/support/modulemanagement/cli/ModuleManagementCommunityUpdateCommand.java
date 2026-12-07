@@ -24,7 +24,7 @@ public class ModuleManagementCommunityUpdateCommand implements Action {
     @Option(name = "--force", description = "Force update all modules, even if they are up to date", required = false, multiValued = false)
     private boolean force = false;
 
-    @Option(name = "--clean", description = "Clean up old module versions after update and autostart new version", required = false, multiValued = false)
+    @Option(name = "--clean", description = "Autostart the new versions and ask Jahia to remove the previous ones, which Jahia removes whatever this flag says", required = false, multiValued = false)
     private boolean clean = false;
 
     @Option(name = "--refresh", description = "Refresh the module list before checking for updates", required = false, multiValued = false)
