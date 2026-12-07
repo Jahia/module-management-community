@@ -21,6 +21,8 @@ import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
@@ -299,6 +301,29 @@ public class StoreIndexHttpFetcherTest {
 
         // Act
         Manifest manifest = StoreIndexHttpFetcher.fetchManifest(baseUrl + "/module.jar", url -> { }, 64 * 1024);
+
+        // Assert
+        assertEquals("permalink-generator", manifest.getMainAttributes().getValue("Bundle-SymbolicName"));
+    }
+
+    @Test
+    public void readsTheManifestOfAJarThatStartsWithItsMetaInfDirectory() throws IOException {
+        // Arrange: the entry order of a module JAR built by Maven
+        Manifest written = new Manifest();
+        written.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        written.getMainAttributes().putValue("Bundle-SymbolicName", "permalink-generator");
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ZipOutputStream jar = new ZipOutputStream(bytes)) {
+            jar.putNextEntry(new ZipEntry("META-INF/"));
+            jar.closeEntry();
+            jar.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
+            written.write(jar);
+            jar.closeEntry();
+        }
+        serveBytes("/meta-inf-first.jar", bytes.toByteArray());
+
+        // Act
+        Manifest manifest = StoreIndexHttpFetcher.fetchManifest(baseUrl + "/meta-inf-first.jar", url -> { }, 64 * 1024);
 
         // Assert
         assertEquals("permalink-generator", manifest.getMainAttributes().getValue("Bundle-SymbolicName"));
