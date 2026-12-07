@@ -50,7 +50,7 @@ public class UpdateModulesResult {
         return skipped;
     }
 
-    /** The reason the dependencies of each update in the script were not checked, by update key. */
+    /** The reason the dependencies of each update in the script were not all checked, by update key. */
     public Map<String, String> getUnchecked() {
         return unchecked;
     }

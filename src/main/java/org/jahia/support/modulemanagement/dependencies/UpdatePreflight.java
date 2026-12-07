@@ -168,7 +168,7 @@ public final class UpdatePreflight {
             ModuleDependencies target = targets.get(name);
             for (ModuleDependencies.Requirement requirement : target.getRequirements()) {
                 if (!requirement.isOptional() && requirement.namesAnyModule(uncheckedIdentifiers)) {
-                    assumed.put(name, String.format("the dependencies of %s were not checked: %s %s requires %s,"
+                    assumed.put(name, String.format("the dependencies of %s were not all checked: %s %s requires %s,"
                                     + " which an update of unknown version installs",
                             name, target.getSymbolicName(), target.getVersion(), requirement));
                     break;

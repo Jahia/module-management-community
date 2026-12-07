@@ -4468,7 +4468,7 @@ type StaticAsset {
 type ModuleUpdateReason {
     "The update, in the same form as the entries of modules"
     module: String!
-    "Why: the dependency that would be unmet after the batch, or why its dependencies were not checked"
+    "Why: the dependency that would be unmet after the batch, or why its dependencies were not all checked"
     reason: String!
 }
 

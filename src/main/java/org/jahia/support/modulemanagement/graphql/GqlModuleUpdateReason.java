@@ -28,7 +28,7 @@ public class GqlModuleUpdateReason {
     @GraphQLField
     @GraphQLNonNull
     @GraphQLName("reason")
-    @GraphQLDescription("Why: the dependency that would be unmet after the batch, or why its dependencies were not checked")
+    @GraphQLDescription("Why: the dependency that would be unmet after the batch, or why its dependencies were not all checked")
     public String getReason() {
         return reason;
     }

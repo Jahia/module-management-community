@@ -1017,7 +1017,7 @@ describe('Module Management Community — keyboard and screen reader', () => {
             updateAll();
             cy.contains(`Modules ${applied} have been updated successfully` +
                 ` 1 update(s) skipped, as a dependency would be unmet after the update: ${skipped.reason}` +
-                ` 1 update(s) applied without a dependency check: ${unchecked.reason}`).should('exist');
+                ` 1 update(s) applied without a full dependency check: ${unchecked.reason}`).should('exist');
             cy.get('[data-testid="dryrun-result-dialog"]').should('not.exist');
         });
     });
