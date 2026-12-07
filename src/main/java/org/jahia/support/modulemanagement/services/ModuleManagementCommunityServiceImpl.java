@@ -1241,15 +1241,10 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         validateOsgiBundle(tempFile, fileName);
         String safeFileName = sanitizeForLog(fileName);
         try {
-            String yamlScript = "- installBundle:\n" +
-                    YAML_URL_PREFIX + tempFile.toURI() + "'\n" +
-                    YAML_AUTOSTART_TRUE +
-                    "  uninstallPreviousVersion: true\n" +
-                    "  ignoreChecks: true\n" +
-                    "- karafCommand: \"log:log 'Bundle " + safeFileName.replace("'", "\\'") + " installed from JCR rollback'\"\n";
-            provisioningManager.executeScript(yamlScript, YAML_FORMAT);
+            SnapshotBundleInstaller.Result installResult = newLocalBundleInstaller().installStoredVersion(tempFile);
             if (logger.isInfoEnabled()) {
-                logger.info("Bundle {} installed from JCR path: {}", safeFileName, sanitizeForLog(jcrPath));
+                logger.info("Bundle {} from JCR path {}: {} installed, {} already installed",
+                        safeFileName, sanitizeForLog(jcrPath), installResult.getDeployed(), installResult.getSkipped());
             }
         } finally {
             FileUtils.deleteQuietly(tempFile);
@@ -1550,18 +1545,18 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                 validateOsgiBundle(tempFile, fileName);
             }
 
-            String yamlScript = YAML_INSTALL_OR_UPGRADE +
-                    YAML_URL_PREFIX + (isTgz ? "js:" : "") + tempFile.toURI() + "'\n" +
-                    YAML_AUTOSTART_TRUE +
-                    "  uninstallPreviousVersion: true\n" +
-                    "  ignoreChecks: false\n" +
-                    "- karafCommand: \"log:log 'Module " + fileName.replace("'", "\\'") + " deployed via upload'\"\n";
-
-            provisioningManager.executeScript(yamlScript, YAML_FORMAT);
+            SnapshotBundleInstaller.Result result = newLocalBundleInstaller().installUpload(tempFile);
+            invalidateUpdatesCache();
+            if (result.getDeployed() == 0) {
+                if (logger.isInfoEnabled()) {
+                    logger.info("Module {} uploaded: this version or a more recent one is already installed",
+                            sanitizeForLog(fileName));
+                }
+                return "Module " + fileName + " is already installed in this version or a more recent one";
+            }
             if (logger.isInfoEnabled()) {
                 logger.info("Module {} deployed successfully via upload", sanitizeForLog(fileName));
             }
-            invalidateUpdatesCache();
             return "Module " + fileName + " deployed successfully";
         } finally {
             FileUtils.deleteQuietly(tempFile);
@@ -1580,7 +1575,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
         // SECURITY: this endpoint executes an admin-supplied Jahia provisioning script verbatim.
         // That is by design — it mirrors Jahia's own provisioning tooling — and is gated behind the
-        // upload permission plus non-session authentication enforced in the servlet. Because the raw
+        // upload permission and the authentication rules enforced in the servlet. Because the raw
         // script may contain arbitrary provisioning operations, this method must never be exposed to
         // lower-privileged callers.
         String yamlContent = new String(StoreIndexHttpFetcher.readBounded(yamlStream, MAX_UPLOAD_BYTES), StandardCharsets.UTF_8);
@@ -1721,30 +1716,43 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             }
 
             String rawYaml = FileUtils.readFileToString(yamlFile, StandardCharsets.UTF_8);
-            // Replace "${archiveRoot}/" (including the slash) with the file:// URI of the
-            // extraction directory.  File.toURI() for a directory always ends with "/",
-            // so "file:///tmp/module-import-uuid/" replaces "${archiveRoot}/" giving
-            // "file:///tmp/module-import-uuid/bundles/foo.jar" — the format the
-            // provisioning manager expects for local file URLs.
-            String extractDirUri = extractDir.toURI().toString(); // e.g. "file:///tmp/module-import-uuid/"
+            // Replace "${archiveRoot}/" (including the slash) with the file: URI of the
+            // extraction directory. File.toURI() for a directory always ends with "/",
+            // so "file:/tmp/module-import-uuid/bundles/foo.jar" results.
+            String extractDirUri = extractDir.toURI().toString();
             String resolvedYaml = rawYaml.replace("${archiveRoot}/", extractDirUri);
 
-            // SECURITY (C2): the provisioning.yaml comes from an attacker-controllable archive.
-            // Reject embedded karafCommand operations and ensure every install url: either points
-            // inside the extraction directory (the embedded JARs) or is an mvn:/https store URL.
-            validateImportedProvisioningYaml(resolvedYaml, extractDirUri);
-
-            provisioningManager.executeScript(resolvedYaml, YAML_FORMAT);
+            List<Map<String, Object>> script = provisioningManager.parseScript(resolvedYaml, YAML_FORMAT);
+            SnapshotScriptValidator.validate(script, extractDirUri);
+            SnapshotBundleInstaller.Result result = new SnapshotBundleInstaller(
+                    new ModuleManagerBundleOperations(getModuleManager(), bundleContext),
+                    SnapshotBundleInstaller::resolveLocation)
+                    .install(SnapshotBundleInstaller.requests(script));
+            invalidateUpdatesCache();
             if (logger.isInfoEnabled()) {
-                logger.info("Module archive '{}' imported successfully ({} JARs extracted)", sanitizeForLog(archiveName), jarCount);
+                logger.info("Module archive '{}' imported successfully ({} JARs extracted, {} bundle(s) deployed, {} already installed)",
+                        sanitizeForLog(archiveName), jarCount, result.getDeployed(), result.getSkipped());
             }
-            return "Archive '" + archiveName + "' imported successfully (" + jarCount + " embedded bundle(s) deployed)";
+            return "Archive '" + archiveName + "' imported successfully (" + result.getDeployed()
+                    + " bundle(s) deployed, " + result.getSkipped() + " already installed)";
         } finally {
             FileUtils.deleteQuietly(extractDir);
         }
     }
 
     // -- helpers --
+
+    private LocalBundleInstaller newLocalBundleInstaller() throws IOException {
+        return new LocalBundleInstaller(new ModuleManagerBundleOperations(getModuleManager(), bundleContext));
+    }
+
+    private static ModuleManager getModuleManager() throws IOException {
+        ModuleManager moduleManager = BundleUtils.getOsgiService(ModuleManager.class, null);
+        if (moduleManager == null) {
+            throw new IOException("Module manager is not available");
+        }
+        return moduleManager;
+    }
 
     private void checkExportAvailability() throws IOException {
         SettingsBean sb = SettingsBean.getInstance();
@@ -1797,8 +1805,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         sb.append(YAML_AUTOSTART_TRUE);
         sb.append("  uninstallPreviousVersion: true\n");
         sb.append("  ignoreChecks: false\n");
-        sb.append("- karafCommand: \"log:log 'Module snapshot imported - ")
-                .append(included).append(" bundles'\"\n");
+        sb.append("# Bundles: ").append(included).append("\n");
         return sb.toString();
     }
 
@@ -2055,56 +2062,6 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     private void abortExtraction(File targetDir, String reason) throws IOException {
         FileUtils.deleteQuietly(targetDir);
         throw new IOException("Rejecting archive — possible zip bomb: " + reason);
-    }
-
-    /**
-     * Defensive validation of an imported provisioning script (C2). Rejects any {@code karafCommand}
-     * operation and ensures every {@code url:} value either resolves under {@code extractDirUri}
-     * (an embedded JAR) or is an {@code mvn:} / {@code https:} store URL.
-     */
-    private void validateImportedProvisioningYaml(String yaml, String extractDirUri) throws IOException {
-        for (String rawLine : yaml.split("\n")) {
-            String line = rawLine.trim();
-            if (!line.startsWith("#")) {
-                validateProvisioningLine(line, extractDirUri);
-            }
-        }
-    }
-
-    /**
-     * Validates a single non-comment provisioning line: rejects {@code karafCommand} operations and
-     * any {@code url:} value that does not resolve to an embedded bundle, an {@code mvn:} coordinate
-     * or an {@code https:} store URL. Extracted from {@link #validateImportedProvisioningYaml} to
-     * keep the loop simple (Sonar S135 / S3776).
-     */
-    private void validateProvisioningLine(String line, String extractDirUri) throws IOException {
-        if (line.contains("karafCommand")) {
-            throw new IOException("Imported provisioning script must not contain karafCommand operations");
-        }
-        int urlIdx = line.indexOf("url:");
-        if (urlIdx < 0) {
-            return;
-        }
-        String value = extractUrlValue(line.substring(urlIdx + "url:".length()).trim());
-        boolean allowed = value.startsWith(extractDirUri)
-                || value.startsWith(MVN_PREFIX)
-                || value.startsWith("https:");
-        if (!allowed) {
-            throw new IOException("Imported provisioning script references a disallowed url: it must point at an embedded bundle, an mvn: coordinate, or an https store URL");
-        }
-    }
-
-    /**
-     * Strips surrounding quotes and any trailing inline comment from a raw YAML scalar value.
-     */
-    private static String extractUrlValue(String value) {
-        if (value.startsWith("'") || value.startsWith("\"")) {
-            char quote = value.charAt(0);
-            int end = value.indexOf(quote, 1);
-            return end > 0 ? value.substring(1, end) : value.substring(1);
-        }
-        int hash = value.indexOf(" #");
-        return hash >= 0 ? value.substring(0, hash).trim() : value;
     }
 
     private void validateOsgiBundle(File jarFile, String fileName) throws IOException {

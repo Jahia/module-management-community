@@ -133,6 +133,7 @@ export const ExportModulesDialog = ({isOpen, onClose}) => {
         try {
             const response = await fetch(url, {
                 credentials: 'same-origin',
+                referrerPolicy: 'same-origin',
                 headers: {'X-Requested-With': 'XMLHttpRequest'}
             });
 

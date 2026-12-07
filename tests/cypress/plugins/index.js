@@ -55,6 +55,24 @@ module.exports = (on, config) => {
 
                 download(url);
             });
+        },
+
+        /**
+         * POST one file as multipart/form-data with HTTP basic authentication and no cookie,
+         * and return the status and the body text of the answer. "origin", when given, is sent
+         * as the Origin header.
+         * Usage in tests: cy.task('postFile', { url, user, password, origin, field, fileName, bytes })
+         */
+        postFile: async ({url, user, password, origin, field, fileName, bytes}) => {
+            const form = new FormData();
+            form.append(field, new Blob([Buffer.from(bytes)], {type: 'application/zip'}), fileName);
+            const headers = {Authorization: `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`};
+            if (origin) {
+                headers.Origin = origin;
+            }
+
+            const response = await fetch(url, {method: 'POST', body: form, headers});
+            return {status: response.status, body: await response.text()};
         }
     });
 

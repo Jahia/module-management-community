@@ -223,6 +223,7 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
                 method: 'POST',
                 body: formData,
                 credentials: 'same-origin',
+                referrerPolicy: 'same-origin',
                 headers: {
                     'X-Requested-With': 'XMLHttpRequest'
                 }
