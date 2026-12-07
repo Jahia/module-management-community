@@ -1,5 +1,8 @@
-/** The kinds of update, from the one that may break the most to the one that may break the least. */
+/** The kinds of update in the order the page lists them, from the one that may break the most to the least. */
 export const UPDATE_JUMPS = ['major', 'minor', 'patch'];
+
+/** The kind of update that a change of each number of a version gives, by the position of the number. */
+const JUMP_BY_POSITION = ['major', 'minor', 'patch'];
 
 // An OSGi version writes its qualifier after a dot, a Maven version after a dash: both keep the numbers in front.
 const VERSION_NUMBERS = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?/;
@@ -21,5 +24,5 @@ export const updateJump = (installed, available) => {
     }
 
     const index = from.findIndex((number, position) => number !== to[position]);
-    return index >= 0 && to[index] > from[index] ? UPDATE_JUMPS[index] : null;
+    return index >= 0 && to[index] > from[index] ? JUMP_BY_POSITION[index] : null;
 };
