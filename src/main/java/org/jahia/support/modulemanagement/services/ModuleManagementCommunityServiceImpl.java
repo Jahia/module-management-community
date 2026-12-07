@@ -44,6 +44,8 @@ import org.jahia.support.modulemanagement.ExportOptions;
 import org.jahia.support.modulemanagement.ModuleManagementCommunityService;
 import org.jahia.support.modulemanagement.UpdateModulesResult;
 import org.jahia.support.modulemanagement.config.ModuleManagementCommunityConfig;
+import org.jahia.support.modulemanagement.dependencies.ModuleDependencies;
+import org.jahia.support.modulemanagement.dependencies.UpdateDependencyCheck;
 import org.jahia.support.modulemanagement.store.StoreIndexHttpFetcher;
 import org.jahia.support.modulemanagement.store.StoreIndexUrlRejectedException;
 import org.jahia.support.modulemanagement.store.StoreIndexUrlValidator;
@@ -77,6 +79,7 @@ import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.ToIntFunction;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
@@ -229,6 +232,8 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     private static final UpdatesSnapshot EMPTY_SNAPSHOT = new UpdatesSnapshot(null, null);
 
     private final AtomicReference<UpdatesSnapshot> updatesSnapshot = new AtomicReference<>(EMPTY_SNAPSHOT);
+    private final UpdateDependencyCheck dependencyCheck = new UpdateDependencyCheck(
+            url -> ModuleDependencies.fromManifest(StoreIndexHttpFetcher.fetchManifest(url)));
     private BundleContext bundleContext;
     private Set<Pattern> excludeModules;
     private int maxModulesToUpdate;
@@ -308,7 +313,10 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
      * @param jahiaOnly If true, only Jahia modules will be considered.
      * @param dryRun    If true, no actual updates will be performed, just a check for available updates.
      * @param filters   List of regex patterns to filter modules by their names.
-     * @return Set of module names that have updates available or have been updated.
+     * @return the updates in the script, the script, the updates left out of the script because a
+     *         dependency would be unmet after the batch, and the updates in the script whose
+     *         dependencies could not be checked, each with its reason; the script is null when no
+     *         update goes in it
      * @throws IOException If an error occurs during the update process.
      */
 
@@ -344,26 +352,18 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             logger.info("Updating modules: {}", String.join(", ", updates));
         }
 
-        // Sort updates to have a deterministic order
-        updates = updates.stream().sorted().collect(Collectors.toCollection(LinkedHashSet::new));
         Map<String, String> currentUpdates = updatesSnapshot.get().updates;
-        StringBuilder sb = new StringBuilder();
-        sb.append(YAML_INSTALL_OR_UPGRADE);
-        for (String bundleKey : updates) {
-            sb.append(YAML_URL_PREFIX).append(currentUpdates.get(bundleKey)).append("'\n");
-            Bundle bundle = BundleUtils.getBundle(StringUtils.substringBeforeLast(bundleKey, "/"), StringUtils.substringAfterLast(bundleKey, "/").split(":")[0].trim());
-            BundleStartLevel bundleStartLevel = bundle.adapt(BundleStartLevel.class);
-            int moduleStartLevel = SettingsBean.getInstance().getModuleStartLevel();
-            if (bundleStartLevel.getStartLevel() != moduleStartLevel) {
-                sb.append(YAML_START_LEVEL).append(bundleStartLevel.getStartLevel()).append("\n");
-            }
+        UpdatePlan plan = planUpdates(updates, currentUpdates, dependencyCheck, activeModules());
+        Map<String, String> skipped = plan.dependencies.getSkipped();
+        if (!skipped.isEmpty()) {
+            logger.warn("Skipping module updates that would leave a dependency unmet: {}", skipped);
         }
-        sb.append("  autoStart: ").append(autostart).append("\n");
-        sb.append("  uninstallPreviousVersion: ").append(uninstallPrevious).append("\n");
-        sb.append("  ignoreChecks: true").append("\n");
-        sb.append("- karafCommand: \"log:log 'Bundles ").append(String.join(", ", updates)).append(" installed'\"\n");
-
-        String yamlScript = sb.toString();
+        updates = plan.updates;
+        if (updates.isEmpty()) {
+            return new UpdateModulesResult(Collections.emptySet(), null, skipped);
+        }
+        String yamlScript = buildUpdateScript(updates, currentUpdates, ModuleManagementCommunityServiceImpl::startLevelOf,
+                settingsBean.getModuleStartLevel(), autostart, uninstallPrevious);
         if (!dryRun) {
             if (onStartup) {
                 // Save script in SettingsBean.var path /patches on disk for running upon startup
@@ -377,7 +377,83 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             logger.info("Dry run mode enabled, not executing provisioning script:\n{}", yamlScript);
         }
 
-        return new UpdateModulesResult(updates, yamlScript);
+        return new UpdateModulesResult(updates, yamlScript, skipped, plan.dependencies.getUnchecked());
+    }
+
+    /** The updates that go in the script, sorted, and the outcome of the dependency check of the batch. */
+    static final class UpdatePlan {
+        final Set<String> updates;
+        final UpdateDependencyCheck.Outcome dependencies;
+
+        UpdatePlan(Set<String> updates, UpdateDependencyCheck.Outcome dependencies) {
+            this.updates = updates;
+            this.dependencies = dependencies;
+        }
+    }
+
+    /**
+     * Checks the dependencies of a batch and leaves out of it each update that the check skips.
+     *
+     * @param updates        the update keys of the batch
+     * @param currentUpdates the download URL of each available update, by update key, or null when the
+     *                       list of available updates was cleared
+     * @param check          the dependency check
+     * @param active         the active modules, by symbolic name
+     * @throws DataFetchingException when the list of available updates changed since the batch was listed
+     */
+    static UpdatePlan planUpdates(Set<String> updates, Map<String, String> currentUpdates, UpdateDependencyCheck check,
+                                  Map<String, ModuleDependencies> active) throws IOException {
+        if (currentUpdates == null) {
+            throw new DataFetchingException("The list of available updates was cleared during the update, please try again");
+        }
+        Set<String> sorted = updates.stream().sorted().collect(Collectors.toCollection(LinkedHashSet::new));
+        for (String updateKey : sorted) {
+            if (currentUpdates.get(updateKey) == null) {
+                throw new DataFetchingException("The update " + updateKey + " left the list of available updates during the update, please try again");
+            }
+        }
+        UpdateDependencyCheck.Outcome dependencies = check.check(sorted, currentUpdates, active);
+        sorted.removeAll(dependencies.getSkipped().keySet());
+        return new UpdatePlan(sorted, dependencies);
+    }
+
+    /**
+     * Builds the provisioning script that installs or upgrades each update.
+     *
+     * @param startLevels      the start level of the installed bundle of an update key
+     * @param moduleStartLevel the start level that Jahia gives a module, which the script leaves out
+     */
+    static String buildUpdateScript(Set<String> updates, Map<String, String> downloadUrls, ToIntFunction<String> startLevels,
+                                    int moduleStartLevel, boolean autostart, boolean uninstallPrevious) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(YAML_INSTALL_OR_UPGRADE);
+        for (String bundleKey : updates) {
+            sb.append(YAML_URL_PREFIX).append(downloadUrls.get(bundleKey)).append("'\n");
+            int startLevel = startLevels.applyAsInt(bundleKey);
+            if (startLevel != moduleStartLevel) {
+                sb.append(YAML_START_LEVEL).append(startLevel).append("\n");
+            }
+        }
+        sb.append("  autoStart: ").append(autostart).append("\n");
+        sb.append("  uninstallPreviousVersion: ").append(uninstallPrevious).append("\n");
+        sb.append("  ignoreChecks: true").append("\n");
+        sb.append("- karafCommand: \"log:log 'Bundles ").append(String.join(", ", updates)).append(" installed'\"\n");
+        return sb.toString();
+    }
+
+    private static int startLevelOf(String bundleKey) {
+        Bundle bundle = BundleUtils.getBundle(StringUtils.substringBeforeLast(bundleKey, "/"), StringUtils.substringAfterLast(bundleKey, "/").split(":")[0].trim());
+        return bundle.adapt(BundleStartLevel.class).getStartLevel();
+    }
+
+    private Map<String, ModuleDependencies> activeModules() {
+        Map<String, ModuleDependencies> active = new HashMap<>();
+        for (Bundle bundle : bundleContext.getBundles()) {
+            if (bundle.getState() == Bundle.ACTIVE && bundle.getSymbolicName() != null) {
+                active.put(bundle.getSymbolicName(), ModuleDependencies.fromBundle(bundle));
+            }
+        }
+        return active;
     }
 
     @Nonnull

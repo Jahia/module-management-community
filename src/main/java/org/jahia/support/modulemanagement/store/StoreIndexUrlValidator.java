@@ -15,7 +15,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Egress filter for the store module index URL (JAHIA-SEC-271, CWE-918).
+ * Egress filter for a store URL: the module index URL or a module JAR {@code downloadUrl}
+ * (JAHIA-SEC-271, CWE-918).
  *
  * <p>{@code storeModuleListUrl} is an OSGi configuration value, and the configuration file is
  * writable by anyone holding a config-write primitive against this component's PID. Because a write
@@ -150,10 +151,10 @@ public final class StoreIndexUrlValidator {
     }
 
     /**
-     * Admit {@code candidate} as a store module index URL, or refuse it with a message an operator
-     * can act on.
+     * Admit {@code candidate} as a store URL, the module index URL or a module JAR {@code downloadUrl},
+     * or refuse it with a message an operator can act on.
      *
-     * @param candidate the configured or redirected-to URL
+     * @param candidate the configured URL, a module JAR {@code downloadUrl}, or a redirect target of either
      * @throws StoreIndexUrlRejectedException if the URL is malformed, uses a scheme other than
      *                                        https, embeds credentials, or names a host that
      *                                        resolves into a non-routable / internal range
@@ -161,7 +162,7 @@ public final class StoreIndexUrlValidator {
     public static void validate(String candidate) throws StoreIndexUrlRejectedException {
         String host = validateSyntax(candidate);
         if (isInternalHostsAllowed()) {
-            logger.warn("Store module index URL '{}' bypasses the egress policy because {} is enabled — "
+            logger.warn("Store URL '{}' bypasses the egress policy because {} is enabled — "
                             + "the module will issue requests to an internal or unencrypted endpoint",
                     candidate.trim(), ALLOW_INTERNAL_HOSTS_PROPERTY);
             return;
@@ -251,7 +252,7 @@ public final class StoreIndexUrlValidator {
         try {
             addresses = InetAddress.getAllByName(host);
         } catch (UnknownHostException e) {
-            throw StoreIndexUrlRejectedException.unresolvable("Store module index URL rejected — the host of '"
+            throw StoreIndexUrlRejectedException.unresolvable("Store URL rejected — the host of '"
                     + url + "' cannot be resolved, so it cannot be vetted.");
         }
         for (InetAddress address : addresses) {
@@ -392,11 +393,11 @@ public final class StoreIndexUrlValidator {
     }
 
     private static StoreIndexUrlRejectedException reject(String reason) {
-        return new StoreIndexUrlRejectedException("Store module index URL rejected — " + reason + ".");
+        return new StoreIndexUrlRejectedException("Store URL rejected — " + reason + ".");
     }
 
     private static StoreIndexUrlRejectedException rejectInternal(String reason) {
-        return new StoreIndexUrlRejectedException("Store module index URL rejected — " + reason
+        return new StoreIndexUrlRejectedException("Store URL rejected — " + reason
                 + ". Set -D" + ALLOW_INTERNAL_HOSTS_PROPERTY + "=true on the JVM if this endpoint is a"
                 + " deliberate internal mirror.");
     }

@@ -3,7 +3,8 @@ package org.jahia.support.modulemanagement.store;
 import java.io.IOException;
 
 /**
- * Raised when a store module index URL is refused by {@link StoreIndexUrlValidator}.
+ * Raised when {@link StoreIndexUrlValidator} refuses a store URL: the module index URL or a module JAR
+ * {@code downloadUrl}.
  *
  * <p>Extends {@link IOException} on purpose: callers that already treat a failed store index fetch
  * as "log and fall back to the bundled catalogue" keep working unchanged, while callers that want

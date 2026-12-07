@@ -24,7 +24,7 @@ public class ModuleManagementCommunityUpdateCommand implements Action {
     @Option(name = "--force", description = "Force update all modules, even if they are up to date", required = false, multiValued = false)
     private boolean force = false;
 
-    @Option(name = "--clean", description = "Clean up old module versions after update and autostart new version", required = false, multiValued = false)
+    @Option(name = "--clean", description = "Autostart the new versions and ask Jahia to remove the previous ones, which Jahia removes whatever this flag says", required = false, multiValued = false)
     private boolean clean = false;
 
     @Option(name = "--refresh", description = "Refresh the module list before checking for updates", required = false, multiValued = false)
@@ -42,8 +42,14 @@ public class ModuleManagementCommunityUpdateCommand implements Action {
             return ((ModuleManagementCommunityServiceImpl) communityService).listAvailableUpdates(true, null, true);
         }
         UpdateModulesResult result = communityService.updateModules(true, dryRun, null, clean, clean, force, false);
+        StringBuilder skipped = new StringBuilder();
+        result.getSkipped().forEach((update, reason) -> skipped.append("\nSkipped ").append(update).append(": ").append(reason));
+        result.getUnchecked().forEach((update, reason) -> skipped.append("\nUnchecked ").append(update).append(": ").append(reason));
         if (dryRun && result.getYamlScript() != null) {
-            return "Dry run — provisioning script:\n" + result.getYamlScript();
+            return "Dry run — provisioning script:\n" + result.getYamlScript() + skipped;
+        }
+        if (skipped.length() > 0) {
+            return (dryRun ? "Would update: " : "Updated: ") + result.getModules() + skipped;
         }
         return result.getModules();
     }

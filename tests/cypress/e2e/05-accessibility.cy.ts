@@ -961,6 +961,68 @@ describe('Module Management Community — keyboard and screen reader', () => {
     });
 
     // ===========================================================================
+    // 13b. UPDATES THAT THE DEPENDENCY CHECK SKIPS OR LEAVES UNCHECKED
+    // ===========================================================================
+
+    describe('Updates that the dependency check skips or leaves unchecked', () => {
+        const applied = 'font-awesome/6.1.4 : 6.1.5';
+        const skipped = {
+            module: 'permalink-generator/1.0.4 : 2.0.3',
+            reason: 'permalink-generator 2.0.3 requires (moduleIdentifier=seo), which no active module provides after the update'
+        };
+        const unchecked = {
+            module: 'app-shell/3.3.0 : 4.0.0',
+            reason: 'the dependencies of app-shell were not checked: mvn:org.jahia.modules/app-shell/4.0.0 is not an http(s) URL'
+        };
+
+        // The test answers updateModules, so no update is applied and no store module is needed
+        beforeEach(() => {
+            rewriteResult('AvailableUpdates', data => {
+                data.admin.modulesManagement.availableUpdates = [`${testBundle}/0.0.1:99.0.0`];
+            });
+            stubModulesManagementFields({
+                updateModules: {
+                    modules: [applied],
+                    yamlScript: '- installOrUpgradeBundle:\n  - url: https://store.example/font-awesome-6.1.5.jar\n',
+                    skipped: [skipped],
+                    unchecked: [unchecked]
+                }
+            });
+            visitPage();
+            // Update all stays disabled until the list of available updates arrives
+            cy.wait('@AvailableUpdatesResult');
+        });
+
+        const updateAll = () => {
+            cy.get('[data-testid="more-actions-btn"]').click();
+            cy.get('[data-testid="update-all-btn"]').click();
+            cy.wait('@updateModules');
+        };
+
+        it('the Dry run result lists each skipped and each unchecked update with its reason', () => {
+            updateAll();
+            cy.get('[data-testid="dryrun-skipped-updates"]')
+                .should('contain.text', '1 update(s) skipped, as a dependency would be unmet after the update')
+                .and('contain.text', `${skipped.module}: ${skipped.reason}`);
+            cy.get('[data-testid="dryrun-unchecked-updates"]')
+                .should('contain.text', '1 update(s) without a full dependency check')
+                .and('contain.text', `${unchecked.module}: ${unchecked.reason}`);
+        });
+
+        it('a live update gives one notice with the applied, skipped and unchecked updates', () => {
+            cy.get('[data-testid="more-actions-btn"]').click();
+            cy.get('[data-testid="update-options-btn"]').click();
+            cy.contains('Apply now').click();
+            cy.get('body').type('{esc}');
+            updateAll();
+            cy.contains(`Modules ${applied} have been updated successfully` +
+                ` 1 update(s) skipped, as a dependency would be unmet after the update: ${skipped.reason}` +
+                ` 1 update(s) applied without a full dependency check: ${unchecked.reason}`).should('exist');
+            cy.get('[data-testid="dryrun-result-dialog"]').should('not.exist');
+        });
+    });
+
+    // ===========================================================================
     // 14. LOAD ERROR AND RESULT COUNTS of the dialogs
     // ===========================================================================
 
