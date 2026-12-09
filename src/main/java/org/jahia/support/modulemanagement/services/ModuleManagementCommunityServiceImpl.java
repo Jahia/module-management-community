@@ -160,6 +160,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         final String storeUrl;   // Jahia store page URL (module-level remoteUrl)
         final String title;      // Human-readable display title
         final String icon;       // Icon image URL
+        final String status;     // Support status in the store, such as supported or community; null when absent
         /**
          * All known version strings (may include SNAPSHOTs).
          */
@@ -173,7 +174,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
          */
         final Map<String, String> requiredVersions;
 
-        StoreModuleEntry(String name, String groupId, String storeUrl, String title, String icon,
+        StoreModuleEntry(String name, String groupId, String storeUrl, String title, String icon, String status,
                          List<String> versions, Map<String, String> downloadUrls,
                          Map<String, String> requiredVersions) {
             this.name = name;
@@ -181,6 +182,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             this.storeUrl = storeUrl;
             this.title = title;
             this.icon = icon;
+            this.status = status;
             this.versions = versions;
             this.downloadUrls = downloadUrls;
             this.requiredVersions = requiredVersions;
@@ -758,7 +760,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
      * is stored after stripping the {@code "version-"} prefix so it can be compared
      * directly against {@link #jahiaVersion}.
      */
-    private Map<String, StoreModuleEntry> buildStoreIndex(String json) throws IOException {
+    Map<String, StoreModuleEntry> buildStoreIndex(String json) throws IOException {
         ObjectMapper mapper = new ObjectMapper();
         JsonNode root = mapper.readTree(json);
         Map<String, StoreModuleEntry> index = new HashMap<>();
@@ -788,6 +790,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             String storeUrl = mod.path("remoteUrl").asText(null);
             String title = mod.path("title").asText(null);
             String icon = mod.path("icon").asText(null);
+            String status = StringUtils.trimToNull(mod.path("status").asText(null));
             JsonNode versionsNode = mod.path("versions");
             if (!versionsNode.isArray() || versionsNode.isEmpty()) {
                 continue;
@@ -797,7 +800,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             Map<String, String> requiredVersions = new LinkedHashMap<>();
             parseVersionsNode(versionsNode, versions, downloadUrls, requiredVersions);
             if (!versions.isEmpty()) {
-                index.put(name, new StoreModuleEntry(name, groupId, storeUrl, title, icon,
+                index.put(name, new StoreModuleEntry(name, groupId, storeUrl, title, icon, status,
                         versions, downloadUrls, requiredVersions));
             }
         }
@@ -1342,6 +1345,19 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             FileUtils.deleteQuietly(tempFile);
             throw new IOException("Error reading bundle from JCR path: " + jcrPath, e);
         }
+    }
+
+    @Override
+    public Map<String, String> getStoreStatuses() {
+        Map<String, StoreModuleEntry> index = storeModuleIndex.get();
+        Map<String, String> statuses = new TreeMap<>();
+        for (Bundle bundle : bundleContext.getBundles()) {
+            StoreModuleEntry entry = index.get(bundle.getSymbolicName());
+            if (entry != null && entry.status != null) {
+                statuses.put(bundle.getSymbolicName(), entry.status);
+            }
+        }
+        return statuses;
     }
 
     @Override

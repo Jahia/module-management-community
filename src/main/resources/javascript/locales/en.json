@@ -293,6 +293,7 @@
         "clusterstate": "State / Cluster state",
         "name": "Module name",
         "state": "State",
+        "support": "Support",
         "type": "Type",
         "version": "Installed version",
         "dependent": "Dependent: {{modules}}",
@@ -477,6 +478,14 @@
       "jump": "{{count}} {{jump}}",
       "showJump": "{{count}} {{jump}}: show the modules with a {{jump}} update"
     },
+    "support": {
+      "supported": "Supported",
+      "community": "Community",
+      "labs": "Labs",
+      "prereleased": "Pre-released",
+      "legacy": "Legacy",
+      "none": "Not in the store"
+    },
     "updateJump": {
       "major": "major",
       "minor": "minor",
@@ -486,6 +495,7 @@
       "type": "Type",
       "typesNone": "none",
       "state": "State",
+      "support": "Support",
       "updates": "Updates",
       "updatesValue": "available only",
       "clear": "Clear filters",

@@ -5,6 +5,7 @@ import * as PropTypes from 'prop-types';
 import {dependentUpdatesOf, useBundleRow} from '../hooks/useBundleRow';
 import {stateLabel, stateTone, typeLabel} from '../utils/moduleStates';
 import {UPDATE_JUMPS} from '../utils/updateJump';
+import {supportLabel} from '../utils/supportStatus';
 import ClusterDeploymentStatus from './ClusterDeploymentStatus';
 import RowActions from './RowActions';
 import StatusDot from './StatusDot';
@@ -15,6 +16,7 @@ const moduleShape = PropTypes.shape({
     version: PropTypes.string.isRequired,
     state: PropTypes.string,
     type: PropTypes.string,
+    support: PropTypes.string,
     available: PropTypes.string,
     jump: PropTypes.oneOf([...UPDATE_JUMPS, null])
 });
@@ -180,8 +182,20 @@ SortButton.propTypes = {
     onSort: PropTypes.func.isRequired
 };
 
-/** The DataTable columns of the modules table. The Available and Cluster columns show only when they hold data. */
-export const buildModuleColumns = ({t, updates, isClustered, sort, onDependentUpdates, onUpdate, refreshAllModules}) => [
+/** The support status that the store gives a module. A module that the store does not list has an empty cell. */
+const SupportCell = ({module}) => {
+    const {t} = useTranslation('module-management-community');
+    if (module.support === 'none') {
+        return null;
+    }
+
+    return <Chip label={supportLabel(t, module.support)} data-testid="support-status" data-support={module.support}/>;
+};
+
+SupportCell.propTypes = {module: moduleShape.isRequired};
+
+/** The DataTable columns of the modules table. The Support, Available and Cluster columns show only when they hold data. */
+export const buildModuleColumns = ({t, updates, isClustered, hasSupport, sort, onDependentUpdates, onUpdate, refreshAllModules}) => [
     {
         key: 'name',
         label: t('label.table.cells.name'),
@@ -194,6 +208,13 @@ export const buildModuleColumns = ({t, updates, isClustered, sort, onDependentUp
         isSortable: true,
         width: '140px',
         render: ({value}) => <Typography variant="body">{typeLabel(t, value)}</Typography>
+    },
+    hasSupport && {
+        key: 'support',
+        label: t('label.table.cells.support'),
+        isSortable: true,
+        width: '140px',
+        render: ({data}) => <SupportCell module={data}/>
     },
     {
         key: 'version',
