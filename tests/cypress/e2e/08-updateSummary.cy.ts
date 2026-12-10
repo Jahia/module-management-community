@@ -177,6 +177,8 @@ describe('Module Management Community — update summary', () => {
         cy.get(`${updatesChip} [data-testid="filter-chip-edit"]`).click();
         cy.get('[data-testid="filter-jump"][data-jump="minor"]').click();
         cy.get('[data-testid="filter-jump"][data-jump="patch"]').click();
+        cy.get('[data-testid="filter-updates"]').click();
+        cy.get('[data-testid="filter-updates"] input').should('be.checked');
         cy.get('[data-testid="filter-editor-close"]').click();
         // The default Type filter hides the plain bundle
         rows().should('have.length', 2).and('contain.text', minor.name).and('contain.text', patch.name);
@@ -187,6 +189,7 @@ describe('Module Management Community — update summary', () => {
         cy.get(`${updatesChip} [data-testid="filter-chip-clear"]`).should('not.exist');
         cy.get(`${updatesChip} [data-testid="filter-chip-edit"]`).click();
         cy.get('[data-testid="filter-jump"] input').each(box => expect(box, 'a kind of update').not.to.be.checked);
+        cy.get('[data-testid="filter-updates"] input').should('not.be.checked');
     });
 
     it('says so when no update is available', () => {

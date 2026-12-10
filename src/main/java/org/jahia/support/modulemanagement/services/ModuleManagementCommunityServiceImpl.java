@@ -219,17 +219,20 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     private static final class UpdatesSnapshot {
         final Map<String, String> updates;
         final Instant checkedAt;
+        /** True when the check also compared the plain OSGi bundles against Maven, that is with {@code jahiaOnly} false. */
+        final boolean withMaven;
 
-        UpdatesSnapshot(Map<String, String> updates, Instant checkedAt) {
+        UpdatesSnapshot(Map<String, String> updates, Instant checkedAt, boolean withMaven) {
             this.updates = updates;
             this.checkedAt = checkedAt;
+            this.withMaven = withMaven;
         }
     }
 
     /**
      * The empty/not-populated snapshot: no updates map, no check timestamp.
      */
-    private static final UpdatesSnapshot EMPTY_SNAPSHOT = new UpdatesSnapshot(null, null);
+    private static final UpdatesSnapshot EMPTY_SNAPSHOT = new UpdatesSnapshot(null, null, false);
 
     private final AtomicReference<UpdatesSnapshot> updatesSnapshot = new AtomicReference<>(EMPTY_SNAPSHOT);
     private final UpdateDependencyCheck dependencyCheck = new UpdateDependencyCheck(
@@ -502,50 +505,70 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         UpdatesSnapshot snapshot = updatesSnapshot.get();
         Map<String, String> cached = snapshot.updates;
         Instant checkedAt = snapshot.checkedAt;
-        if (!forceUpdate && (checkedAt != null && Instant.now().minus(Duration.ofHours(2)).isBefore(checkedAt) && cached != null)) {
+        // A check of the Jahia modules alone does not answer a call that also asks for the plain bundles.
+        if (!forceUpdate && (jahiaOnly || snapshot.withMaven)
+                && (checkedAt != null && Instant.now().minus(Duration.ofHours(2)).isBefore(checkedAt) && cached != null)) {
             logger.info("Module updates is cached until {}", checkedAt.plus(Duration.ofHours(2)));
-            Set<String> filteredUpdates = getFilteredUpdates(cached, filters, patterns);
-            return filteredUpdates != null ? filteredUpdates : new HashSet<>(cached.keySet());
+            return keepJahiaModules(selectUpdates(cached, filters, patterns), jahiaOnly);
         }
 
-        SettingsBean settingsBean = SettingsBean.getInstance();
+        String refusal = refusalToCheck();
         // A server that checks nothing drops the time of an earlier check, so no page reads its empty answer as a check.
-        if (settingsBean.isMaintenanceMode() || settingsBean.isReadOnlyMode() || settingsBean.isFullReadOnlyMode()) {
-            logger.warn(SERVICE_IS_NOT_AVAILABLE_IN_READ_ONLY_MODE);
-            updatesSnapshot.set(EMPTY_SNAPSHOT);
-            return Collections.emptySet();
-        }
-        if (!settingsBean.isProcessingServer()) {
-            logger.warn("ModuleManagementCommunityService is available only on processing servers");
+        if (refusal != null) {
+            logger.warn(refusal);
             updatesSnapshot.set(EMPTY_SNAPSHOT);
             return Collections.emptySet();
         }
 
         Map<String, String> published = checkUpdates(jahiaOnly);
+        return keepJahiaModules(selectUpdates(published, filters, patterns), jahiaOnly);
+    }
 
-        Set<String> filteredUpdates = getFilteredUpdates(published, filters, patterns);
-        Set<String> availableUpdates = filteredUpdates != null ? filteredUpdates : new HashSet<>(published.keySet());
-
-        // If jahiaOnly is true, remove any non-Jahia entries that may have slipped through
-        if (jahiaOnly) {
-            availableUpdates.removeIf(update -> {
-                String bundleKey = StringUtils.substringBeforeLast(update, " : ");
-                Bundle bundle = BundleUtils.getBundle(
-                        StringUtils.substringBeforeLast(bundleKey, "/"),
-                        StringUtils.substringAfterLast(bundleKey, "/"));
-                if (bundle != null) {
-                    return !BundleUtils.isJahiaModuleBundle(bundle);
-                }
-                return true;
-            });
+    /**
+     * @return why this server checks no update, or null when it checks them
+     */
+    String refusalToCheck() {
+        SettingsBean settingsBean = SettingsBean.getInstance();
+        if (settingsBean.isMaintenanceMode() || settingsBean.isReadOnlyMode() || settingsBean.isFullReadOnlyMode()) {
+            return SERVICE_IS_NOT_AVAILABLE_IN_READ_ONLY_MODE;
         }
-        return availableUpdates;
+        if (!settingsBean.isProcessingServer()) {
+            return "ModuleManagementCommunityService is available only on processing servers";
+        }
+        return null;
+    }
+
+    private Set<String> selectUpdates(Map<String, String> source, List<String> filters, List<Pattern> patterns) {
+        Set<String> filteredUpdates = getFilteredUpdates(source, filters, patterns);
+        return filteredUpdates != null ? filteredUpdates : new HashSet<>(source.keySet());
+    }
+
+    /**
+     * With {@code jahiaOnly}, removes the plain bundles, which a check with {@code jahiaOnly} false keeps in the cache.
+     */
+    private Set<String> keepJahiaModules(Set<String> updates, boolean jahiaOnly) {
+        if (jahiaOnly) {
+            updates.removeIf(update -> !isJahiaModuleUpdate(update));
+        }
+        return updates;
+    }
+
+    /**
+     * @param update an update key, {@code symbolicName/currentVersion : latestVersion}
+     */
+    boolean isJahiaModuleUpdate(String update) {
+        String bundleKey = StringUtils.substringBeforeLast(update, " : ");
+        Bundle bundle = BundleUtils.getBundle(
+                StringUtils.substringBeforeLast(bundleKey, "/"),
+                StringUtils.substringAfterLast(bundleKey, "/"));
+        return bundle != null && BundleUtils.isJahiaModuleBundle(bundle);
     }
 
     /**
      * Checks the installed modules against the store index, and against Maven unless {@code jahiaOnly}, then
-     * publishes the result with the time of the check. With an empty store index and no Maven check, nothing was
-     * checked: the cache is cleared and keeps no time, and the next call checks again.
+     * publishes the result with the time of the check. With an empty store index, the Jahia modules were not
+     * checked, even when Maven was: the result keeps no time, so the cache answers no call and the next call checks
+     * again, and {@link #updateModules} still reads the updates that Maven found.
      */
     Map<String, String> checkUpdates(boolean jahiaOnly) {
         // Build into a local map and publish atomically once fully populated (thread-safe).
@@ -557,16 +580,15 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         // ── Slow path: Maven for plain OSGi bundles (only when caller asks) ───────
         if (!jahiaOnly) {
             checkMaven(updates);
-            checked = true;
         }
 
         Map<String, String> published = Collections.unmodifiableMap(updates);
         // Publish map + timestamp together so readers never see a fresh map with a stale time.
-        updatesSnapshot.set(checked ? new UpdatesSnapshot(published, Instant.now()) : EMPTY_SNAPSHOT);
+        updatesSnapshot.set(new UpdatesSnapshot(published, checked ? Instant.now() : null, !jahiaOnly));
         return published;
     }
 
-    private void checkMaven(Map<String, String> updates) {
+    void checkMaven(Map<String, String> updates) {
         MavenResolver resolver = BundleUtils.getOsgiService(MavenResolver.class, null);
         if (resolver != null) {
             ModuleManager moduleManager = BundleUtils.getOsgiService(ModuleManager.class, null);
