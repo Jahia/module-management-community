@@ -211,17 +211,23 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     ConfigurationAdmin configurationAdmin;
 
     /**
-     * Immutable, atomically-published snapshot pairing the detected-updates map with the instant it
-     * was computed. Bundling both into one object stored in a single {@link AtomicReference} means a
-     * reader can never observe a fresh map alongside a stale timestamp (or vice-versa): a publish is
-     * a single reference swap. The {@code updates} map is always a fully-built unmodifiable map; a
-     * {@code null} {@code updates} value marks the cache as not populated. Per Sonar S3077 the
-     * reference is held in an {@link AtomicReference} rather than a plain volatile field.
+     * Immutable, atomically-published snapshot of the last check of the updates. A publish is a single
+     * reference swap, so a reader never sees the map of one check with the time or the flag of another.
+     * A snapshot is in one of three states:
+     * <ul>
+     *     <li>empty: no map and no time, the cache answers no call;</li>
+     *     <li>a map with no time: the store index was empty, so the check compared no Jahia module. The
+     *     cache answers no call, and only {@link #updateModules} reads the updates that Maven found;</li>
+     *     <li>a map with a time: the cache answers the calls of the next two hours, and {@code withMaven}
+     *     says whether it also answers a call with {@code jahiaOnly} false.</li>
+     * </ul>
+     * The {@code updates} map is always a fully-built unmodifiable map. Per Sonar S3077 the reference is
+     * held in an {@link AtomicReference} rather than a plain volatile field.
      */
     private static final class UpdatesSnapshot {
         final Map<String, String> updates;
         final Instant checkedAt;
-        /** True when the check also compared the plain OSGi bundles against Maven, that is with {@code jahiaOnly} false. */
+        /** True when the check also compared the plain OSGi bundles against Maven: {@code jahiaOnly} false, and Maven was available. */
         final boolean withMaven;
 
         UpdatesSnapshot(Map<String, String> updates, Instant checkedAt, boolean withMaven) {
@@ -503,7 +509,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     @Override
     public Set<String> listAvailableUpdates(boolean jahiaOnly, List<String> filters, boolean forceUpdate) throws IOException {
         List<Pattern> patterns = getPatternList(filters);
-        // Read the cache as one consistent snapshot — map and timestamp can never disagree.
+        // Read the cache as one consistent snapshot: map, time and flag come from the same check.
         UpdatesSnapshot snapshot = updatesSnapshot.get();
         Map<String, String> cached = snapshot.updates;
         Instant checkedAt = snapshot.checkedAt;
@@ -580,37 +586,43 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         boolean checked = checkJahiaModulesAgainstStoreIndex(updates);
 
         // ── Slow path: Maven for plain OSGi bundles (only when caller asks) ───────
-        if (!jahiaOnly) {
-            checkMaven(updates);
-        }
+        boolean withMaven = !jahiaOnly && checkMaven(updates);
 
         Map<String, String> published = Collections.unmodifiableMap(updates);
         // Publish map + timestamp together so readers never see a fresh map with a stale time.
-        updatesSnapshot.set(new UpdatesSnapshot(published, checked ? Instant.now() : null, !jahiaOnly));
+        updatesSnapshot.set(new UpdatesSnapshot(published, checked ? Instant.now() : null, withMaven));
         return published;
     }
 
-    void checkMaven(Map<String, String> updates) {
+    /**
+     * Checks the plain OSGi bundles against Maven.
+     *
+     * @return true when the bundles were compared, false when Maven or the module manager was missing
+     */
+    boolean checkMaven(Map<String, String> updates) {
         MavenResolver resolver = BundleUtils.getOsgiService(MavenResolver.class, null);
-        if (resolver != null) {
-            ModuleManager moduleManager = BundleUtils.getOsgiService(ModuleManager.class, null);
-            if (moduleManager != null) {
-                moduleManager.getAllLocalInfos().forEach((key, bundleInfo) -> {
-                    if (bundleInfo.getOsgiState() == BundleState.ACTIVE) {
-                        String bKey = getBundleKey(key);
-                        Bundle bundle = BundleUtils.getBundle(
-                                StringUtils.substringBeforeLast(bKey, "/"),
-                                StringUtils.substringAfterLast(bKey, "/"));
-                        // Only check non-Jahia bundles here; Jahia modules are handled above
-                        if (bundle != null && !BundleUtils.isJahiaModuleBundle(bundle)) {
-                            checkBundleUpdates(key, bundleInfo, resolver, updates);
-                        }
-                    }
-                });
-            }
-        } else {
+        if (resolver == null) {
             logger.warn("Maven resolver not available — non-Jahia bundle updates cannot be checked");
+            return false;
         }
+        ModuleManager moduleManager = BundleUtils.getOsgiService(ModuleManager.class, null);
+        if (moduleManager == null) {
+            logger.warn("Module manager not available — non-Jahia bundle updates cannot be checked");
+            return false;
+        }
+        moduleManager.getAllLocalInfos().forEach((key, bundleInfo) -> {
+            if (bundleInfo.getOsgiState() == BundleState.ACTIVE) {
+                String bKey = getBundleKey(key);
+                Bundle bundle = BundleUtils.getBundle(
+                        StringUtils.substringBeforeLast(bKey, "/"),
+                        StringUtils.substringAfterLast(bKey, "/"));
+                // Only check non-Jahia bundles here; Jahia modules are handled above
+                if (bundle != null && !BundleUtils.isJahiaModuleBundle(bundle)) {
+                    checkBundleUpdates(key, bundleInfo, resolver, updates);
+                }
+            }
+        });
+        return true;
     }
 
     // ── Store index management ─────────────────────────────────────────────────────

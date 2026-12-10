@@ -484,7 +484,7 @@
       "labs": "Labs",
       "prereleased": "Pre-released",
       "legacy": "Legacy",
-      "none": "Not in the store"
+      "none": "No store status"
     },
     "updateJump": {
       "major": "major",

@@ -96,11 +96,13 @@ Changing the type filter resets the pagination back to page 1.
 
 ### Support column and filter
 
-The store gives each module a support status: *Supported*, *Community*, *Labs*, *Pre-released* or *Legacy*. The **Support** column shows the status of each installed module, and its cell stays empty for a module that the store does not list, such as a custom module.
+The store gives each module a support status: *Supported*, *Community*, *Labs*, *Pre-released* or *Legacy*. The **Support** column shows the status of each installed module, and its cell stays empty for a module that the store does not list, such as a custom module, or lists with no status.
 
-The filter row then shows a **Support** chip. Its editor lists the statuses of the installed modules, and *Not in the store* for the modules that the store does not list. Several checked statuses keep the modules of any of them, and no checked status keeps every module.
+The filter row then shows a **Support** chip. Its editor lists the statuses of the installed modules, then *No store status* for the modules whose cell is empty. Several checked statuses keep the modules of any of them, and no checked status keeps every module.
 
-The status comes from the store index that the module reads, `modules-repository.moduleList.json`. The column and the chip do not show while that index is empty, as while it loads after the module starts, nor when the module reads the bundled copy of the index, which holds no status.
+A sort on the **Support** column follows the order of the editor, and the modules with no store status come last in both directions.
+
+The status comes from the store index that the module reads, `modules-repository.moduleList.json`. The column and the chip do not show while that index is empty, as while it loads after the module starts, nor when the module reads the bundled copy of the index, which holds no status. The index loads only on a processing server, so a browsing node of a cluster shows neither the column nor the chip.
 
 ### Updates filter
 

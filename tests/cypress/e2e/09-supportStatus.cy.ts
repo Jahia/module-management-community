@@ -4,6 +4,7 @@
  *  - The server answers the status of each installed bundle that the store lists with one.
  *  - The Support column shows the status of each module, and stays empty for a module that the store does not list.
  *  - The Support filter keeps the modules of the checked statuses.
+ *  - A sort on the Support column follows the order of the filter, with no status last.
  *  - With no status, the page shows neither the column nor the filter.
  *
  * The store decides each status, so each test of the page rewrites the store statuses in the answer of the
@@ -39,6 +40,16 @@ describe('Module Management Community — support status', () => {
 
     const rows = () => cy.get('[data-testid="modules-table"] tbody tr', {timeout: 15000});
 
+    /** Asserts the support statuses of the first rows, with none for an empty cell */
+    const expectFirstSupports = (expected: string[]) => rows().should(trs => {
+        const supports = [...trs].slice(0, expected.length)
+            .map(tr => tr.querySelector('[data-testid="support-status"]')?.getAttribute('data-support') ?? 'none');
+        expect(supports, 'the support statuses of the first rows').to.deep.equal(expected);
+    });
+
+    const editorSupports = () => cy.get('[data-testid="filter-support"]')
+        .then(boxes => [...boxes].map(box => box.getAttribute('data-support')));
+
     /** Answers the InstalledModules query of the page with these store statuses, as "name:status" entries */
     const withStatuses = (statuses: () => Record<string, string>) => {
         cy.intercept('POST', '**/modules/graphql', req => {
@@ -73,8 +84,14 @@ describe('Module Management Community — support status', () => {
         });
     });
 
-    it('the server gives a status only to installed bundles', () => {
+    it('the server gives a status only to installed bundles', function () {
         graphql('{ admin { modulesManagement { installedModules storeStatuses } } }').then(modulesManagement => {
+            if ((modulesManagement.storeStatuses as string[]).length === 0) {
+                // The bundled copy of the index, or an index that still loads, gives no status
+                cy.log('The store index gives no status, so the test has nothing to check');
+                this.skip();
+            }
+
             const installed = new Set((modulesManagement.installedModules as string[])
                 .map(entry => entry.substring(0, entry.indexOf('/'))));
             (modulesManagement.storeStatuses as string[]).forEach(entry => {
@@ -101,13 +118,28 @@ describe('Module Management Community — support status', () => {
             .find('[data-testid="support-status"]').should('not.exist');
     });
 
-    it('keeps the label of a status that the page does not know', () => {
-        withStatuses(() => ({[supported]: 'deprecated'}));
+    it('keeps the label of a status that the page does not know, and lists it before no status', () => {
+        withStatuses(() => ({[supported]: 'deprecated', [legacy]: 'legacy'}));
         visitPage();
         cy.wait('@InstalledModulesResult');
         filterByName(supported);
         rows().filter(`:contains("${supported}")`).first()
             .find('[data-testid="support-status"]').should('have.text', 'deprecated');
+
+        cy.get(`${supportChip} [data-testid="filter-chip-edit"]`).click();
+        editorSupports().should('deep.equal', ['legacy', 'deprecated', 'none']);
+    });
+
+    it('sorts the Support column in the order of the filter, with no status last in both directions', () => {
+        withStatuses(() => ({[supported]: 'supported', [legacy]: 'legacy', [notInStore]: 'deprecated'}));
+        visitPage();
+        cy.wait('@InstalledModulesResult');
+        const sortBySupport = '[data-testid="sort-button"][data-column="support"]';
+
+        cy.get(sortBySupport).click();
+        expectFirstSupports(['supported', 'legacy', 'deprecated', 'none']);
+        cy.get(sortBySupport).click();
+        expectFirstSupports(['deprecated', 'legacy', 'supported', 'none']);
     });
 
     it('the Support filter keeps the modules of each checked status, and its clear button drops them', () => {
@@ -115,10 +147,7 @@ describe('Module Management Community — support status', () => {
         visitPage();
         cy.wait('@InstalledModulesResult');
         cy.get(`${supportChip} [data-testid="filter-chip-edit"]`).click();
-        cy.get('[data-testid="filter-support"]').then(boxes => {
-            expect([...boxes].map(box => box.getAttribute('data-support')), 'the statuses of the installed modules, in order')
-                .to.deep.equal(['supported', 'legacy', 'none']);
-        });
+        editorSupports().should('deep.equal', ['supported', 'legacy', 'none']);
         cy.get('[data-testid="filter-support"][data-support="legacy"]').click();
         cy.get('[data-testid="filter-editor-close"]').click();
         rows().should('have.length', 1).and('contain.text', legacy);
