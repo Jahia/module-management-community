@@ -17,7 +17,7 @@ import {ModulesActionBar} from './ModulesActionBar';
 import {ModuleFilters} from './filters/ModuleFilters';
 import {UpdateSummary} from './UpdateSummary';
 import {updateJump} from '../utils/updateJump';
-import {parseStoreStatuses, sortSupportStatuses} from '../utils/supportStatus';
+import {NO_STATUS, parseStoreStatuses, sortSupportStatuses, supportComparator} from '../utils/supportStatus';
 import {UploadModuleDialog} from './UploadModuleDialog';
 import {ExportModulesDialog} from './ExportModulesDialog';
 import {DryRunResultDialog} from './DryRunResultDialog';
@@ -142,7 +142,7 @@ const ModuleManagementCommunityApp = () => {
                     version,
                     state: toStateName(value),
                     type: bundleTypes[name] || 'bundle',
-                    support: storeStatuses[name] || 'none',
+                    support: storeStatuses[name] || NO_STATUS,
                     available,
                     jump: available ? updateJump(version, available) : null,
                     clusterNodes: '',
@@ -155,16 +155,18 @@ const ModuleManagementCommunityApp = () => {
     // An empty store index, or a store that serves no status, gives every module none: the page then shows no support status.
     const supports = useMemo(() => {
         const present = [...new Set(modules.map(m => m.support))];
-        return present.some(support => support !== 'none') ? sortSupportStatuses(present) : [];
+        return present.some(support => support !== NO_STATUS) ? sortSupportStatuses(present) : [];
     }, [modules]);
 
     const hasUpdate = useCallback(name =>
         updates.some(u => u.name === name) || dependentUpdates[name]?.length > 0, [updates, dependentUpdates]);
 
-    const filteredModules = useMemo(() => modules
-        .filter(buildModuleFilter({filters, hasUpdate}))
-        .sort(getComparator(sortDirection === 'descending' ? 'desc' : 'asc', sortBy)),
-    [modules, filters, hasUpdate, sortBy, sortDirection]);
+    const filteredModules = useMemo(() => {
+        const order = sortDirection === 'descending' ? 'desc' : 'asc';
+        // The support statuses sort in the order of the Support filter, and not by their keys.
+        const comparator = sortBy === 'support' ? supportComparator(order) : getComparator(order, sortBy);
+        return modules.filter(buildModuleFilter({filters, hasUpdate})).sort(comparator);
+    }, [modules, filters, hasUpdate, sortBy, sortDirection]);
 
     const lastPage = Math.max(1, Math.ceil(filteredModules.length / itemsPerPage));
     const page = Math.min(currentPage, lastPage);

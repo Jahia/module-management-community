@@ -7,6 +7,7 @@ import org.osgi.framework.BundleContext;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
@@ -31,6 +32,7 @@ public class CheckUpdatesTest {
     private static class TestServer extends ModuleManagementCommunityServiceImpl {
         String refusal;
         int mavenChecks;
+        boolean mavenAvailable = true;
 
         @Override
         String refusalToCheck() {
@@ -38,9 +40,12 @@ public class CheckUpdatesTest {
         }
 
         @Override
-        void checkMaven(Map<String, String> updates) {
+        boolean checkMaven(Map<String, String> updates) {
             mavenChecks++;
-            updates.put(PLAIN_BUNDLE_UPDATE, "1.1.0");
+            if (mavenAvailable) {
+                updates.put(PLAIN_BUNDLE_UPDATE, "1.1.0");
+            }
+            return mavenAvailable;
         }
 
         @Override
@@ -120,13 +125,33 @@ public class CheckUpdatesTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     public void aCachedCheckOfThePlainBundlesAnswersACallForTheJahiaModulesWithoutThem() throws Exception {
         service.loadBundledStoreIndex();
         assertTrue(service.listAvailableUpdates(false, null, false).contains(PLAIN_BUNDLE_UPDATE));
+        Instant checkedAt = service.getLastUpdateTime();
+        assertNotNull(checkedAt);
 
+        // A fresh check would find an empty index and keep no time, so only the cache keeps the time of the first check
+        ((AtomicReference<Object>) field("storeModuleIndex").get(service)).set(Collections.emptyMap());
         Set<String> updates = service.listAvailableUpdates(true, null, false);
-        assertEquals(1, service.mavenChecks);
+        assertEquals(checkedAt, service.getLastUpdateTime());
         assertFalse(updates.contains(PLAIN_BUNDLE_UPDATE));
+    }
+
+    @Test
+    public void aCheckWithNoMavenDoesNotAnswerACallForThePlainBundles() throws Exception {
+        service.loadBundledStoreIndex();
+        service.mavenAvailable = false;
+        service.listAvailableUpdates(false, null, false);
+        assertEquals(1, service.mavenChecks);
+        // With no time, the cache answers no call, whatever the check covered
+        assertNotNull(service.getLastUpdateTime());
+
+        service.mavenAvailable = true;
+        Set<String> updates = service.listAvailableUpdates(false, null, false);
+        assertEquals(2, service.mavenChecks);
+        assertTrue(updates.contains(PLAIN_BUNDLE_UPDATE));
     }
 
     @SuppressWarnings("unchecked")

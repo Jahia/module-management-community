@@ -5,7 +5,7 @@ import * as PropTypes from 'prop-types';
 import {dependentUpdatesOf, useBundleRow} from '../hooks/useBundleRow';
 import {stateLabel, stateTone, typeLabel} from '../utils/moduleStates';
 import {UPDATE_JUMPS} from '../utils/updateJump';
-import {supportLabel} from '../utils/supportStatus';
+import {NO_STATUS, supportLabel} from '../utils/supportStatus';
 import ClusterDeploymentStatus from './ClusterDeploymentStatus';
 import RowActions from './RowActions';
 import StatusDot from './StatusDot';
@@ -182,10 +182,10 @@ SortButton.propTypes = {
     onSort: PropTypes.func.isRequired
 };
 
-/** The support status that the store gives a module. A module that the store does not list has an empty cell. */
+/** The support status that the store gives a module. A module that the store does not list, or lists with no status, has an empty cell. */
 const SupportCell = ({module}) => {
     const {t} = useTranslation('module-management-community');
-    if (module.support === 'none') {
+    if (module.support === NO_STATUS) {
         return null;
     }
 
