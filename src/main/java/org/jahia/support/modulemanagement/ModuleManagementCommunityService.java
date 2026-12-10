@@ -103,6 +103,15 @@ public interface ModuleManagementCommunityService {
     List<Map<String, String>> getStoreVersionsForBundle(String symbolicName);
 
     /**
+     * Returns the support status that the store gives each installed bundle, such as {@code supported},
+     * {@code community}, {@code labs}, {@code prereleased} or {@code legacy}.
+     *
+     * @return the status of each installed bundle that the store index lists with a status, by symbolic name;
+     *         empty while the store index is empty
+     */
+    Map<String, String> getStoreStatuses();
+
+    /**
      * Install a specific version of a Jahia module from the store catalogue by executing a
      * server-side provisioning YAML script.  The download URL is resolved from the in-memory
      * store index (falling back to a {@code mvn:} coordinate when no direct URL is available).

@@ -17,6 +17,7 @@ import {ModulesActionBar} from './ModulesActionBar';
 import {ModuleFilters} from './filters/ModuleFilters';
 import {UpdateSummary} from './UpdateSummary';
 import {updateJump} from '../utils/updateJump';
+import {parseStoreStatuses, sortSupportStatuses} from '../utils/supportStatus';
 import {UploadModuleDialog} from './UploadModuleDialog';
 import {ExportModulesDialog} from './ExportModulesDialog';
 import {DryRunResultDialog} from './DryRunResultDialog';
@@ -27,7 +28,7 @@ import {TABLE_HEADING_ID} from './ids';
 // ── GraphQL documents ────────────────────────────────────────────────────────
 
 const INSTALLED_MODULES_QUERY = gql`query InstalledModules {
-    admin { modulesManagement { installedModules installedBundleTypes clustered } }
+    admin { modulesManagement { installedModules installedBundleTypes storeStatuses clustered } }
 }`;
 
 const AVAILABLE_UPDATES_QUERY = gql`query AvailableUpdates {
@@ -129,6 +130,7 @@ const ModuleManagementCommunityApp = () => {
 
     const modules = useMemo(() => {
         const bundleTypes = parseBundleTypes(modulesManagement?.installedBundleTypes);
+        const storeStatuses = parseStoreStatuses(modulesManagement?.storeStatuses);
         return (modulesManagement?.installedModules || [])
             .filter(m => m && m.includes('/') && m.includes(':'))
             .map(parseEntry)
@@ -140,6 +142,7 @@ const ModuleManagementCommunityApp = () => {
                     version,
                     state: toStateName(value),
                     type: bundleTypes[name] || 'bundle',
+                    support: storeStatuses[name] || 'none',
                     available,
                     jump: available ? updateJump(version, available) : null,
                     clusterNodes: '',
@@ -149,6 +152,11 @@ const ModuleManagementCommunityApp = () => {
     }, [modulesManagement, updates]);
 
     const states = useMemo(() => [...new Set(modules.map(m => m.state))].sort(), [modules]);
+    // An empty store index, or a store that serves no status, gives every module none: the page then shows no support status.
+    const supports = useMemo(() => {
+        const present = [...new Set(modules.map(m => m.support))];
+        return present.some(support => support !== 'none') ? sortSupportStatuses(present) : [];
+    }, [modules]);
 
     const hasUpdate = useCallback(name =>
         updates.some(u => u.name === name) || dependentUpdates[name]?.length > 0, [updates, dependentUpdates]);
@@ -346,11 +354,12 @@ const ModuleManagementCommunityApp = () => {
         t,
         updates,
         isClustered,
+        hasSupport: supports.length > 0,
         sort: {sortBy, sortDirection, onSort: changeSort},
         refreshAllModules,
         onDependentUpdates: handleDependentUpdate,
         onUpdate: handleUpdateAll
-    }), [t, updates, isClustered, sortBy, sortDirection, changeSort, refreshAllModules, handleDependentUpdate, handleUpdateAll]);
+    }), [t, updates, isClustered, supports, sortBy, sortDirection, changeSort, refreshAllModules, handleDependentUpdate, handleUpdateAll]);
 
     // ── Render ─────────────────────────────────────────────────────────────────
 
@@ -450,7 +459,7 @@ const ModuleManagementCommunityApp = () => {
                 <section className={styles.tableArea} aria-labelledby={TABLE_HEADING_ID}>
                     <h2 id={TABLE_HEADING_ID} className={styles.srOnly}>{t('label.table.title')}</h2>
                     {updatesData && !error && <UpdateSummary modules={modules} lastUpdate={lastUpdate} onShowJump={showJump}/>}
-                    <ModuleFilters filters={filters} states={states} hasUpdates={updates.length > 0} onChange={changeFilter}/>
+                    <ModuleFilters filters={filters} states={states} supports={supports} hasUpdates={updates.length > 0} onChange={changeFilter}/>
                     {content}
                 </section>
 

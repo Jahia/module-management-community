@@ -6,6 +6,7 @@ import {FilterCheckbox, FilterChip} from './FilterChip';
 import {BUNDLE_TYPES} from '../../utils/moduleFilters';
 import {UPDATE_JUMPS} from '../../utils/updateJump';
 import {stateLabel, typeLabel} from '../../utils/moduleStates';
+import {supportLabel} from '../../utils/supportStatus';
 import styles from './Filters.scss';
 
 const toggleValue = (values, value) => (values.includes(value) ? values.filter(v => v !== value) : [...values, value]);
@@ -83,6 +84,25 @@ const StateFilter = ({filters, states, onChange, ...chip}) => {
     );
 };
 
+const SupportFilter = ({filters, supports, onChange, ...chip}) => {
+    const {t} = useTranslation('module-management-community');
+    // A selected status that no module has any more stays listed, so the user sees it and can uncheck it.
+    const choices = [...supports, ...filters.supports.filter(support => !supports.includes(support))];
+    const value = choices.filter(support => filters.supports.includes(support)).map(support => supportLabel(t, support)).join(', ');
+    return (
+        <FilterChip {...chip} id="support" name={t('label.filters.support')} value={value} onClear={() => onChange('supports', [])}>
+            {choices.map(support => (
+                <FilterCheckbox key={support}
+                                label={supportLabel(t, support)}
+                                isChecked={filters.supports.includes(support)}
+                                data-testid="filter-support"
+                                data-support={support}
+                                onToggle={() => onChange('supports', toggleValue(filters.supports, support))}/>
+            ))}
+        </FilterChip>
+    );
+};
+
 /** "Updates only" and the kinds of update share one chip, in the order of the editor. */
 const updatesFilterValue = (t, filters) => [
     ...(filters.updatesOnly ? [t('label.filters.updatesValue')] : []),
@@ -118,10 +138,11 @@ const UpdatesFilter = ({filters, onChange, ...chip}) => {
 };
 
 /**
- * Every filter is always in the row. The Updates filter shows when an update is available,
- * and stays while it is active, so a filter that hides every row always has its chip.
+ * The name, type and state filters are always in the row. The Support filter shows when the store gives a status,
+ * and the Updates filter when an update is available. Each stays while it is active, so a filter that hides every row
+ * always has its chip.
  */
-export const ModuleFilters = ({filters, states, hasUpdates, onChange}) => {
+export const ModuleFilters = ({filters, states, supports, hasUpdates, onChange}) => {
     const [openFilter, setOpenFilter] = useState(null);
 
     const chip = id => ({
@@ -135,6 +156,7 @@ export const ModuleFilters = ({filters, states, hasUpdates, onChange}) => {
             <NameFilter filters={filters} onChange={onChange}/>
             <TypeFilter {...chip('type')} filters={filters} onChange={onChange}/>
             <StateFilter {...chip('state')} filters={filters} states={states} onChange={onChange}/>
+            {(supports.length > 0 || filters.supports.length > 0) && <SupportFilter {...chip('support')} filters={filters} supports={supports} onChange={onChange}/>}
             {(hasUpdates || !isDefaultUpdatesFilter(filters)) && <UpdatesFilter {...chip('updates')} filters={filters} onChange={onChange}/>}
         </div>
     );
@@ -144,6 +166,7 @@ const filtersShape = PropTypes.shape({
     name: PropTypes.string.isRequired,
     types: PropTypes.arrayOf(PropTypes.string).isRequired,
     states: PropTypes.arrayOf(PropTypes.string).isRequired,
+    supports: PropTypes.arrayOf(PropTypes.string).isRequired,
     updatesOnly: PropTypes.bool.isRequired,
     jumps: PropTypes.arrayOf(PropTypes.oneOf(UPDATE_JUMPS)).isRequired
 });
@@ -157,10 +180,12 @@ NameFilter.propTypes = chipPropTypes;
 TypeFilter.propTypes = chipPropTypes;
 UpdatesFilter.propTypes = chipPropTypes;
 StateFilter.propTypes = {...chipPropTypes, states: PropTypes.arrayOf(PropTypes.string).isRequired};
+SupportFilter.propTypes = {...chipPropTypes, supports: PropTypes.arrayOf(PropTypes.string).isRequired};
 
 ModuleFilters.propTypes = {
     filters: filtersShape.isRequired,
     states: PropTypes.arrayOf(PropTypes.string).isRequired,
+    supports: PropTypes.arrayOf(PropTypes.string).isRequired,
     hasUpdates: PropTypes.bool.isRequired,
     onChange: PropTypes.func.isRequired
 };

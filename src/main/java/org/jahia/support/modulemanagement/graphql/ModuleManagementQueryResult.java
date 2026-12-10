@@ -104,6 +104,15 @@ public class ModuleManagementQueryResult {
     }
 
     @GraphQLField
+    @GraphQLName("storeStatuses")
+    @GraphQLDescription("Return a list of 'symbolicName:status' for each installed bundle that the store lists with a support status, such as supported, community, labs, prereleased or legacy")
+    public List<String> getStoreStatuses() {
+        return getModuleManagementCommunityService().getStoreStatuses().entrySet().stream()
+                .map(entry -> entry.getKey() + ":" + entry.getValue())
+                .collect(Collectors.toList());
+    }
+
+    @GraphQLField
     @GraphQLName("exportYamlPreview")
     @GraphQLDescription("Preview the provisioning YAML that would be generated for a module snapshot export, without downloading a ZIP")
     public String getExportYamlPreview(

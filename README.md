@@ -94,6 +94,14 @@ A dropdown in the **Type** column header filters rows by bundle type.
 
 Changing the type filter resets the pagination back to page 1.
 
+### Support column and filter
+
+The store gives each module a support status: *Supported*, *Community*, *Labs*, *Pre-released* or *Legacy*. The **Support** column shows the status of each installed module, and its cell stays empty for a module that the store does not list, such as a custom module.
+
+The filter row then shows a **Support** chip. Its editor lists the statuses of the installed modules, and *Not in the store* for the modules that the store does not list. Several checked statuses keep the modules of any of them, and no checked status keeps every module.
+
+The status comes from the store index that the module reads, `modules-repository.moduleList.json`. The column and the chip do not show while that index is empty, as while it loads after the module starts, nor when the module reads the bundled copy of the index, which holds no status.
+
 ### Updates filter
 
 When at least one update is available, the filter row shows an **Updates** chip. Its editor holds these checkboxes:
@@ -103,7 +111,7 @@ When at least one update is available, the filter row shows an **Updates** chip.
 
 The clear button of the chip unchecks every box. The chip stays in the row while a box is checked, even when no update is left.
 
-> **Note:** All the filters (name, type, updates-only, kind of update) are applied simultaneously, so only rows that satisfy every active filter are shown.
+> **Note:** All the filters (name, type, state, support, updates-only, kind of update) are applied simultaneously, so only rows that satisfy every active filter are shown.
 
 ## Update summary
 
@@ -127,6 +135,9 @@ The module provides a comprehensive GraphQL API under `admin.modulesManagement` 
 
 - **`installedBundleTypes(): [String]`**
   - Returns lightweight pre-fetch data as `symbolicName:type` pairs for all bundles (improves UI performance for type filtering)
+
+- **`storeStatuses(): [String]`**
+  - Returns `symbolicName:status` pairs for the installed bundles that the store lists with a support status, such as `jcontent:supported`
 
 - **`availableUpdates(filters: [String]): [String]`**
   - Returns modules that have updates available; optional regex filters to narrow scope
