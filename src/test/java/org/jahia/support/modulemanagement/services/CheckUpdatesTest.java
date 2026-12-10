@@ -145,6 +145,8 @@ public class CheckUpdatesTest {
         service.mavenAvailable = false;
         service.listAvailableUpdates(false, null, false);
         assertEquals(1, service.mavenChecks);
+        // With no time, the cache answers no call, whatever the check covered
+        assertNotNull(service.getLastUpdateTime());
 
         service.mavenAvailable = true;
         Set<String> updates = service.listAvailableUpdates(false, null, false);

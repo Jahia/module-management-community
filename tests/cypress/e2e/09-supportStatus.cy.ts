@@ -87,8 +87,9 @@ describe('Module Management Community — support status', () => {
     it('the server gives a status only to installed bundles', function () {
         graphql('{ admin { modulesManagement { installedModules storeStatuses } } }').then(modulesManagement => {
             if ((modulesManagement.storeStatuses as string[]).length === 0) {
-                // The bundled copy of the index, or an index that still loads, gives no status
-                cy.log('The store index gives no status, so the test has nothing to check');
+                // The bundled copy of the index, an index that still loads or a failed download gives no status.
+                // Cypress.log writes at once, while a queued cy.log is dropped by the skip.
+                Cypress.log({name: 'skip', message: 'The store index gives no status, so the test has nothing to check'});
                 this.skip();
             }
 

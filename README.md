@@ -102,7 +102,7 @@ The filter row then shows a **Support** chip. Its editor lists the statuses of t
 
 A sort on the **Support** column follows the order of the editor, and the modules with no store status come last in both directions.
 
-The status comes from the store index that the module reads, `modules-repository.moduleList.json`. The column and the chip do not show while that index is empty, as while it loads after the module starts, nor when the module reads the bundled copy of the index, which holds no status. The index loads only on a processing server, so a browsing node of a cluster shows neither the column nor the chip.
+The status comes from the store index that the module reads, `modules-repository.moduleList.json`. The column and the chip do not show while that index is empty, as while it loads after the module starts, nor when the module reads the bundled copy of the index, which holds no status. A processing server loads the index when the module starts. A browsing node of a cluster does not, so the column and the chip show there only once the index loads, as when someone opens the *Install from store* dialog on that node.
 
 ### Updates filter
 
