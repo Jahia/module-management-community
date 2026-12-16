@@ -1,7 +1,9 @@
 /**
- * End-to-end tests for the details dialog of a module:
+ * End-to-end tests for the details dialog of a module and for the Export dialog:
  *
  *  - A system module offers Force reimport content, behind an inline confirmation.
+ *  - The "Current" badge of the version history reads with enough contrast.
+ *  - Escape closes the Export dialog from each control that can hold the focus.
  */
 
 describe('Module Management Community — rows and dialogs', () => {
@@ -111,6 +113,110 @@ describe('Module Management Community — rows and dialogs', () => {
             cy.get(reimportConfirm).should('not.exist');
             cy.wait('@importModule');
             cy.contains(`${detailsDialog} [role="status"]`, 'Stubbed module reimport').should('be.visible');
+        });
+    });
+
+    // ===========================================================================
+    // 2. VERSION HISTORY — the "Current" badge
+    // ===========================================================================
+
+    describe('Version history', () => {
+        beforeEach(visitPage);
+
+        /** The relative luminance of a CSS rgb() or rgba() colour, as WCAG 2 defines it */
+        const luminance = (color: string) => {
+            const [r, g, b] = color.match(/[\d.]+/g).slice(0, 3).map(Number).map(channel => {
+                const c = channel / 255;
+                return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+            });
+            return (0.2126 * r) + (0.7152 * g) + (0.0722 * b);
+        };
+
+        /** The first background colour that is not transparent, from the element up */
+        const backgroundOf = (element: HTMLElement) => {
+            for (let current = element; current; current = current.parentElement) {
+                const background = current.ownerDocument.defaultView.getComputedStyle(current).backgroundColor;
+                if (!/^rgba\(.*,\s*0\)$/.test(background) && background !== 'transparent') {
+                    return background;
+                }
+            }
+
+            return 'rgb(255, 255, 255)';
+        };
+
+        it('the "Current" badge reads at 4.5:1 or more', () => {
+            // The store lists the installed version, so the version history shows the badge
+            cy.intercept('POST', '**/modules/graphql', req => {
+                const index = operationsOf(req.body).findIndex(operation => operation?.operationName === 'BundleDetails');
+                if (index >= 0) {
+                    req.continue(res => {
+                        const bundle = operationsOf(res.body)[index]?.data?.admin?.modulesManagement?.bundle;
+                        if (bundle) {
+                            bundle.storeVersions = [{version: bundle.version, storeUrl: 'https://store.jahia.com'}];
+                        }
+                    });
+                }
+            });
+            openDetails(testBundle);
+            cy.contains(`${detailsDialog} [role="tab"]`, 'Version history').click();
+            cy.contains(`${detailsDialog} li`, 'Current').contains('Current').should($label => {
+                // The chip is the element that paints the label
+                const chip = $label.get(0).closest('[class*="chip"]') as HTMLElement || $label.get(0);
+                const color = chip.ownerDocument.defaultView.getComputedStyle(chip).color;
+                const background = backgroundOf(chip);
+                const [light, dark] = [luminance(color), luminance(background)].sort((a, b) => b - a);
+                const ratio = (light + 0.05) / (dark + 0.05);
+                expect(ratio, `contrast of ${color} on ${background}`).to.be.at.least(4.5);
+            });
+        });
+    });
+
+    // ===========================================================================
+    // 3. EXPORT DIALOG — Escape
+    // ===========================================================================
+
+    describe('Export dialog and Escape', () => {
+        const exportDialog = '[data-testid="export-modules-dialog"]';
+
+        const openExportDialog = () => {
+            cy.get('[data-testid="more-actions-btn"]').click();
+            cy.get('[data-testid="more-actions-menu"]').should('be.visible');
+            cy.contains('Export snapshot').click();
+            cy.get(exportDialog).should('be.visible');
+        };
+
+        const escapeCloses = () => {
+            cy.focused().type('{esc}');
+            cy.get(exportDialog).should('not.exist');
+        };
+
+        beforeEach(() => {
+            visitPage();
+            openExportDialog();
+        });
+
+        it('closes on Escape from a type checkbox', () => {
+            cy.get(`${exportDialog} input[type="checkbox"]`).first().focus();
+            escapeCloses();
+        });
+
+        it('closes on Escape from the embed Switch', () => {
+            cy.get(`${exportDialog} [data-testid="embed-all-toggle"]`).then($switch => {
+                const input = $switch.is('input') ? $switch : $switch.find('input');
+                cy.wrap(input.length ? input : $switch).first().focus();
+            });
+            escapeCloses();
+        });
+
+        it('closes on Escape from a footer button', () => {
+            cy.contains(`${exportDialog} button`, 'Cancel').focus();
+            escapeCloses();
+        });
+
+        it('closes on Escape from the YAML preview', () => {
+            cy.contains(`${exportDialog} button`, 'Preview YAML').click();
+            cy.get(`${exportDialog} pre[role="region"]`, {timeout: 30000}).should('be.visible').focus();
+            escapeCloses();
         });
     });
 });
