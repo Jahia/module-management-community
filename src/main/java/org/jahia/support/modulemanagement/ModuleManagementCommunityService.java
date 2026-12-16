@@ -19,10 +19,10 @@ public interface ModuleManagementCommunityService {
      *
      * @param fileStream the input stream of the JAR file
      * @param fileName   the original file name (used for logging and validation)
-     * @return a human-readable result message
+     * @return the result message, and whether the upload was skipped
      * @throws IOException if validation or deployment fails
      */
-    String deployUploadedModule(InputStream fileStream, String fileName) throws IOException;
+    DeploymentOutcome deployUploadedModule(InputStream fileStream, String fileName) throws IOException;
 
     /**
      * Execute an uploaded provisioning YAML script directly via the provisioning manager.
@@ -64,10 +64,10 @@ public interface ModuleManagementCommunityService {
      *
      * @param zipStream   stream of the uploaded ZIP file
      * @param archiveName original file name (used for logging)
-     * @return a human-readable summary message
+     * @return the summary message, and whether every bundle was skipped
      * @throws IOException if extraction or execution fails
      */
-    String importModuleArchive(InputStream zipStream, String archiveName) throws IOException;
+    DeploymentOutcome importModuleArchive(InputStream zipStream, String archiveName) throws IOException;
 
     UpdateModulesResult updateModules(boolean jahiaOnly, boolean dryRun, List<String> filters, boolean autostart, boolean uninstallPrevious, boolean forceUpdateAll, boolean onStartup) throws IOException;
 

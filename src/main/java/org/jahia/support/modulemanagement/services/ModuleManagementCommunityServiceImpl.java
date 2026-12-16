@@ -40,6 +40,7 @@ import org.jahia.services.templates.JahiaTemplateManagerService;
 import org.jahia.services.usermanager.JahiaUser;
 import org.jahia.services.usermanager.JahiaUserManagerService;
 import org.jahia.settings.SettingsBean;
+import org.jahia.support.modulemanagement.DeploymentOutcome;
 import org.jahia.support.modulemanagement.ExportOptions;
 import org.jahia.support.modulemanagement.ModuleManagementCommunityService;
 import org.jahia.support.modulemanagement.UpdateModulesResult;
@@ -1594,7 +1595,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     }
 
     @Override
-    public String deployUploadedModule(InputStream fileStream, String fileName) throws IOException {
+    public DeploymentOutcome deployUploadedModule(InputStream fileStream, String fileName) throws IOException {
         SettingsBean settingsBean = SettingsBean.getInstance();
         if (settingsBean.isMaintenanceMode() || settingsBean.isReadOnlyMode() || settingsBean.isFullReadOnlyMode()) {
             throw new IOException(SERVICE_IS_NOT_AVAILABLE_IN_READ_ONLY_MODE);
@@ -1619,12 +1620,13 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                     logger.info("Module {} uploaded: this version or a more recent one is already installed",
                             sanitizeForLog(fileName));
                 }
-                return "Module " + fileName + " is already installed in this version or a more recent one";
+                return DeploymentOutcome.skipped("Module " + fileName
+                        + " is already installed in this version or a more recent one");
             }
             if (logger.isInfoEnabled()) {
                 logger.info("Module {} deployed successfully via upload", sanitizeForLog(fileName));
             }
-            return "Module " + fileName + " deployed successfully";
+            return DeploymentOutcome.deployed("Module " + fileName + " deployed successfully");
         } finally {
             FileUtils.deleteQuietly(tempFile);
         }
@@ -1764,7 +1766,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     }
 
     @Override
-    public String importModuleArchive(InputStream zipStream, String archiveName) throws IOException {
+    public DeploymentOutcome importModuleArchive(InputStream zipStream, String archiveName) throws IOException {
         checkExportAvailability();
 
         SettingsBean settingsBean = SettingsBean.getInstance();
@@ -1800,8 +1802,12 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                 logger.info("Module archive '{}' imported successfully ({} JARs extracted, {} bundle(s) deployed, {} already installed)",
                         sanitizeForLog(archiveName), jarCount, result.getDeployed(), result.getSkipped());
             }
-            return "Archive '" + archiveName + "' imported successfully (" + result.getDeployed()
-                    + " bundle(s) deployed, " + result.getSkipped() + " already installed)";
+            if (result.getDeployed() == 0) {
+                return DeploymentOutcome.skipped("Archive '" + archiveName + "' deployed nothing ("
+                        + result.getSkipped() + " bundle(s) already installed in this version or a more recent one)");
+            }
+            return DeploymentOutcome.deployed("Archive '" + archiveName + "' imported successfully (" + result.getDeployed()
+                    + " bundle(s) deployed, " + result.getSkipped() + " already installed)");
         } finally {
             FileUtils.deleteQuietly(extractDir);
         }

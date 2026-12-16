@@ -408,6 +408,7 @@
         "generic": "An unexpected error occurred during deployment"
       },
       "success": "Module {{fileName}} deployed successfully",
+      "skipped": "Not deployed: {{message}}",
       "validation": {
         "noFile": "Please select a file",
         "notJar": "Only .jar and .tgz files are accepted"
@@ -538,7 +539,8 @@
       "shownCount": "{{count}} module(s) shown",
       "status": {
         "error": "Error",
-        "success": "Success"
+        "success": "Success",
+        "warning": "Warning"
       }
     }
   },

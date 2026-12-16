@@ -9,7 +9,8 @@ import {
     RadioGroup,
     RadioItem,
     Separator,
-    Typography
+    Typography,
+    Warning
 } from '@jahia/moonstone';
 import {useTranslation} from 'react-i18next';
 import styles from './UploadModuleDialog.scss';
@@ -63,12 +64,24 @@ const MODE_CONFIG = {
 };
 
 // Text of the polite status region: progress, result, or the file just selected
-const getPoliteMessage = ({isUploading, isSuccess, uploadingLabel, statusMessage, selectionMessage}) => {
+const getPoliteMessage = ({isUploading, isDone, uploadingLabel, statusMessage, selectionMessage}) => {
     if (isUploading) {
         return uploadingLabel;
     }
 
-    return isSuccess ? statusMessage : selectionMessage;
+    return isDone ? statusMessage : selectionMessage;
+};
+
+const getStatusRowClass = ({isUploading, isSuccess, isSkipped}) => {
+    if (isSuccess) {
+        return `${styles.statusRow} ${styles.statusSuccess}`;
+    }
+
+    if (isSkipped) {
+        return `${styles.statusRow} ${styles.statusWarning}`;
+    }
+
+    return isUploading ? styles.statusRow : styles.srOnly;
 };
 
 /**
@@ -76,7 +89,7 @@ const getPoliteMessage = ({isUploading, isSuccess, uploadingLabel, statusMessage
  *
  * @param {boolean}  isOpen          Whether the dialog is visible.
  * @param {Function} onClose         Called when the dialog is dismissed.
- * @param {Function} onDeploySuccess Called after a successful deployment; parent should refetch modules.
+ * @param {Function} onDeploySuccess Called when the result is closed, with {skipped, message}; parent should refetch modules.
  */
 export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
     const {t} = useTranslation('module-management-community');
@@ -90,7 +103,7 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
     const [mode, setMode] = useState('jar');
     const [selectedFile, setSelectedFile] = useState(null);
     const [isDragging, setIsDragging] = useState(false);
-    // 'idle' | 'uploading' | 'success' | 'error'
+    // 'idle' | 'uploading' | 'success' | 'skipped' | 'error'
     const [status, setStatus] = useState('idle');
     const [statusMessage, setStatusMessage] = useState('');
     // Polite confirmation of the file the user picked or dropped
@@ -114,12 +127,13 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
     };
 
     const handleSuccessClose = () => {
+        const outcome = {skipped: status === 'skipped', message: statusMessage};
         resetState();
-        onDeploySuccess();
+        onDeploySuccess(outcome);
     };
 
     const handleClose = () => {
-        if (status === 'success') {
+        if (status === 'success' || status === 'skipped') {
             // Escape on the success screen must refresh the list too
             handleSuccessClose();
             return;
@@ -137,7 +151,7 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
 
         if (status === 'uploading') {
             focusLater(() => statusRef.current);
-        } else if (status === 'success') {
+        } else if (status === 'success' || status === 'skipped') {
             followUploadFocus.current = false;
             focusFooterAction(footerRef, 'close');
         } else if (status === 'error') {
@@ -235,6 +249,12 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
                 throw new Error(json.error || `HTTP ${resp.status}`);
             }
 
+            if (json.skipped === true) {
+                setStatus('skipped');
+                setStatusMessage(t('label.upload.skipped', {message: json.message || '', interpolation: {escapeValue: false}}));
+                return;
+            }
+
             setStatus('success');
             setStatusMessage(json.message || t('label.upload.success', {fileName: selectedFile.name, interpolation: {escapeValue: false}}));
         } catch (err) {
@@ -245,6 +265,9 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
 
     const isUploading = status === 'uploading';
     const isSuccess = status === 'success';
+    const isSkipped = status === 'skipped';
+    // The result screen of an upload, deployed or skipped
+    const isDone = isSuccess || isSkipped;
 
     const dropzoneLabel = t(config.dropzoneKey);
     const deployLabel = t(config.deployKey);
@@ -274,9 +297,7 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
 
     const dropzoneDescribedBy = selectedFile ? `${SELECTED_HINT_ID} ${HINT_ID}` : HINT_ID;
 
-    const politeMessage = getPoliteMessage({isUploading, isSuccess, uploadingLabel, statusMessage, selectionMessage});
-
-    const hasStatusRow = isUploading || isSuccess;
+    const politeMessage = getPoliteMessage({isUploading, isDone, uploadingLabel, statusMessage, selectionMessage});
 
     return (
         <Modal
@@ -322,7 +343,7 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
                     />
 
                     {/* The drop zone is a native button: its name is its visible text, file name and size included */}
-                    {!isSuccess && (
+                    {!isDone && (
                         <button
                             type="button"
                             disabled={isUploading}
@@ -359,7 +380,8 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
                         ref={statusRef}
                         role="status"
                         tabIndex={-1}
-                        className={hasStatusRow ? `${styles.statusRow} ${isSuccess ? styles.statusSuccess : ''}` : styles.srOnly}
+                        className={getStatusRowClass({isUploading, isSuccess, isSkipped})}
+                        data-status={status}
                     >
                         {isUploading && <Loader size="small"/>}
                         {politeMessage && (
@@ -367,7 +389,12 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
                                 {isSuccess && (
                                     <span role="img" aria-label={t('label.dialogs.status.success')}>✅</span>
                                 )}
-                                {isSuccess && ' '}
+                                {isSkipped && (
+                                    <span role="img" aria-label={t('label.dialogs.status.warning')} className={styles.warningIcon}>
+                                        <Warning size="small"/>
+                                    </span>
+                                )}
+                                {isDone && ' '}
                                 {politeMessage}
                             </Typography>
                         )}
@@ -382,7 +409,7 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
                     </div>
 
                     {/* Helper text, the description of the drop zone */}
-                    {!isSuccess && (
+                    {!isDone && (
                         <Typography id={HINT_ID} variant="caption" className={styles.helperText}>
                             {hintLabel}
                         </Typography>
@@ -391,7 +418,7 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
 
                 {/* The footer lays its children out right to left: the primary action comes first */}
                 <ModalFooter ref={footerRef}>
-                    {isSuccess ? (
+                    {isDone ? (
                         <Button
                             variant="default"
                             size="big"

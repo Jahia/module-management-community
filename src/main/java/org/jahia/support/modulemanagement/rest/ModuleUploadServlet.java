@@ -51,7 +51,7 @@ public class ModuleUploadServlet extends AbstractModuleManagementServlet {
         handleMultipartPost(request, response, "module-management-community.upload", logger, this::handleUpload);
     }
 
-    private void handleUpload(HttpServletRequest request, HttpServletResponse response, PrintWriter writer, JahiaUser currentUser) {
+    void handleUpload(HttpServletRequest request, HttpServletResponse response, PrintWriter writer, JahiaUser currentUser) {
         try {
             ServletFileUpload upload = new ServletFileUpload();
             upload.setFileSizeMax(MAX_FILE_SIZE);
@@ -87,13 +87,13 @@ public class ModuleUploadServlet extends AbstractModuleManagementServlet {
         }
 
         try (InputStream stream = item.openStream()) {
-            String result;
             if (lowerName.endsWith(".yaml") || lowerName.endsWith(".yml")) {
-                result = moduleManagementCommunityService.applyProvisioningYaml(stream, fileName);
+                String result = moduleManagementCommunityService.applyProvisioningYaml(stream, fileName);
+                writer.write("{\"message\":" + ServletSupport.toJsonString(result) + "}");
             } else {
-                result = moduleManagementCommunityService.deployUploadedModule(stream, fileName);
+                writer.write(ServletSupport.toJson(
+                        moduleManagementCommunityService.deployUploadedModule(stream, fileName)));
             }
-            writer.write("{\"message\":" + ServletSupport.toJsonString(result) + "}");
         }
     }
 

@@ -14,6 +14,7 @@
 export interface UploadAnswer {
     status: number;
     message: string;
+    skipped?: boolean;
 }
 
 const UPLOAD_PATH = '/modules/module-management-community/upload';
@@ -41,7 +42,7 @@ const observeNextUpload = (win: AnswerWindow) => {
             answer.then(response => response.clone().json()
                 .catch(() => ({}))
                 .then(body => {
-                    win[ANSWER_KEY] = {status: response.status, message: body.message ?? body.error};
+                    win[ANSWER_KEY] = {status: response.status, message: body.message ?? body.error, skipped: body.skipped};
                 }));
         }
 
@@ -49,7 +50,7 @@ const observeNextUpload = (win: AnswerWindow) => {
     };
 };
 
-/** Selects the file in the open Upload dialog, clicks "Deploy" and yields the status and message of the answer */
+/** Selects the file in the open Upload dialog, clicks "Deploy" and yields the status, message and skipped flag of the answer */
 export const deployFromUploadDialog = (fileName: string, contents: Buffer): Cypress.Chainable<UploadAnswer> => {
     cy.window().then(win => observeNextUpload(win as AnswerWindow));
     cy.get('[data-testid="upload-module-dialog"]').should('be.visible').within(() => {

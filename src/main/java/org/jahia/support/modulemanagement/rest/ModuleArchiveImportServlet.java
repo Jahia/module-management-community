@@ -97,8 +97,8 @@ public class ModuleArchiveImportServlet extends AbstractModuleManagementServlet 
         }
 
         try (InputStream stream = item.openStream()) {
-            String result = moduleManagementCommunityService.importModuleArchive(stream, fileName);
-            writer.write("{\"message\":" + ServletSupport.toJsonString(result) + "}");
+            writer.write(ServletSupport.toJson(
+                    moduleManagementCommunityService.importModuleArchive(stream, fileName)));
         }
     }
 

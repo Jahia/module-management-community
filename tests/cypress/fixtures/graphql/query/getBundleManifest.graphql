@@ -1,0 +1,13 @@
+query GetBundleManifest($name: String!, $version: String!, $keys: [String]) {
+    admin {
+        modulesManagement {
+            bundle(name: $name, version: $version) {
+                bundleId
+                manifest(keys: $keys) {
+                    key
+                    value
+                }
+            }
+        }
+    }
+}

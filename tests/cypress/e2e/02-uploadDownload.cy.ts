@@ -12,7 +12,7 @@
  */
 import {sampleBundle} from '../support/snapshotArchive';
 import {deployFromUploadDialog} from '../support/moduleUpload';
-import {BUNDLE_ACTIVE, waitForInstalledVersions} from '../support/installedModules';
+import {BUNDLE_ACTIVE, manifestHeader, waitForInstalledVersions, waitForManifestHeader} from '../support/installedModules';
 
 describe('Upload / Download module functionality', () => {
     const adminPath = '/jahia/administration/module-management-community';
@@ -225,6 +225,58 @@ describe('Upload / Download module functionality', () => {
             cy.contains('tr', SAMPLE_MODULE, {timeout: 15000}).should('be.visible');
             cy.get('tbody').should('contain.text', SAMPLE_VERSION_1);
             cy.get('tbody').should('not.contain.text', SAMPLE_VERSION_2);
+        });
+    });
+
+    // ===========================================================================
+    // 12b. UPLOAD AN INSTALLED VERSION: SKIPPED AS A WARNING
+    // ===========================================================================
+
+    describe('Upload of an installed version: skipped as a warning', () => {
+        const REUPLOAD_MODULE = 'org.jahia.test.upload-again';
+        const REUPLOAD_VERSION = '2.0.0';
+        const FILE_NAME = `${REUPLOAD_MODULE}-${REUPLOAD_VERSION}.jar`;
+        // Two builds of the same version, told apart by a manifest header
+        const BUILD_HEADER = 'X-Upload-Build';
+        const build = (name: string) => sampleBundle(REUPLOAD_MODULE, REUPLOAD_VERSION, 'module', [`${BUILD_HEADER}: ${name}`]);
+
+        const removeReuploadModule = () => uninstallModule(REUPLOAD_MODULE, REUPLOAD_VERSION);
+
+        before(removeReuploadModule);
+        after(removeReuploadModule);
+
+        it('deploys the first build of the version', () => {
+            visitPage();
+            openUploadDialog();
+            deployFromUploadDialog(FILE_NAME, build('first')).then(answer => {
+                expect(answer.status).to.equal(200);
+                expect(answer.skipped).to.equal(false);
+            });
+            waitForInstalledVersions(REUPLOAD_MODULE, [`${REUPLOAD_VERSION}:${BUNDLE_ACTIVE}`]);
+            waitForManifestHeader(REUPLOAD_MODULE, REUPLOAD_VERSION, BUILD_HEADER, 'first');
+        });
+
+        it('answers skipped and shows a warning, not a success, when the same version is uploaded again', () => {
+            visitPage();
+            openUploadDialog();
+            deployFromUploadDialog(FILE_NAME, build('second')).then(answer => {
+                expect(answer.status).to.equal(200);
+                expect(answer.skipped).to.equal(true);
+                expect(answer.message).to.equal(`Module ${FILE_NAME} is already installed in this version or a more recent one`);
+            });
+            cy.get('[data-testid="upload-module-dialog"]').within(() => {
+                cy.get('[role="status"]').should('have.attr', 'data-status', 'skipped')
+                    .and('contain.text', 'Not deployed:')
+                    .and('not.contain.text', '✅');
+                cy.get('[role="status"] [role="img"]').should('have.attr', 'aria-label', 'Warning');
+                cy.get('[role="alert"]').should('not.contain.text', 'Not deployed:');
+                cy.get('[data-focus="close"]').should('have.focus').click();
+            });
+            cy.get('[data-testid="upload-module-dialog"]').should('not.exist');
+            cy.contains('Not deployed:').should('be.visible');
+            cy.contains('Module deployed successfully').should('not.exist');
+            // The installed bundle is still the first build
+            manifestHeader(REUPLOAD_MODULE, REUPLOAD_VERSION, BUILD_HEADER).should('equal', 'first');
         });
     });
 
