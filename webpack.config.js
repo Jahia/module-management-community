@@ -62,7 +62,6 @@ module.exports = (env, argv) => {
                                 '@babel/preset-react'
                             ],
                             plugins: [
-                                'lodash',
                                 '@babel/plugin-syntax-dynamic-import',
                                 '@babel/plugin-proposal-export-default-from',
                                 '@babel/plugin-proposal-class-properties'
