@@ -14,7 +14,10 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -22,12 +25,15 @@ public class ModuleUploadServletTest {
 
     private static final String BOUNDARY = "----upload-test";
 
+    /** The force flags the service received, one per uploaded jar. */
+    private final List<Boolean> forceFlags = new ArrayList<>();
     private DeploymentOutcome answer = DeploymentOutcome.deployed("Module m.jar deployed successfully");
 
     private final ModuleManagementCommunityService service = (ModuleManagementCommunityService) Proxy.newProxyInstance(
             ModuleManagementCommunityService.class.getClassLoader(), new Class<?>[]{ModuleManagementCommunityService.class},
             (proxy, method, args) -> {
                 if ("deployUploadedModule".equals(method.getName())) {
+                    forceFlags.add((Boolean) args[2]);
                     return answer;
                 }
                 throw new UnsupportedOperationException(method.getName());
@@ -97,6 +103,27 @@ public class ModuleUploadServletTest {
     }
 
     @Test
+    public void uploadWithoutForceFieldIsNotForced() {
+        upload(part("file", "m.jar", "jar"));
+
+        assertEquals(List.of(false), forceFlags);
+    }
+
+    @Test
+    public void forceFieldBeforeTheFileForcesTheUpdate() {
+        upload(part("force", null, "true") + part("file", "m.jar", "jar"));
+
+        assertEquals(List.of(true), forceFlags);
+    }
+
+    @Test
+    public void forceFieldOtherThanTrueIsNotForced() {
+        upload(part("force", null, "yes") + part("file", "m.jar", "jar"));
+
+        assertEquals(List.of(false), forceFlags);
+    }
+
+    @Test
     public void skippedUploadAnswersSkippedTrue() {
         answer = DeploymentOutcome.skipped("Module m.jar is already installed in this version or a more recent one");
 
@@ -112,5 +139,12 @@ public class ModuleUploadServletTest {
 
         assertTrue(json, json.contains("\"skipped\":false"));
         assertFalse(json, json.contains("error"));
+    }
+
+    @Test
+    public void forceValueIsReadCaseInsensitively() {
+        assertTrue(ServletSupport.isForceRequested(" TRUE "));
+        assertFalse(ServletSupport.isForceRequested(null));
+        assertFalse(ServletSupport.isForceRequested("1"));
     }
 }

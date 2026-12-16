@@ -1595,7 +1595,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     }
 
     @Override
-    public DeploymentOutcome deployUploadedModule(InputStream fileStream, String fileName) throws IOException {
+    public DeploymentOutcome deployUploadedModule(InputStream fileStream, String fileName, boolean forceUpdate) throws IOException {
         SettingsBean settingsBean = SettingsBean.getInstance();
         if (settingsBean.isMaintenanceMode() || settingsBean.isReadOnlyMode() || settingsBean.isFullReadOnlyMode()) {
             throw new IOException(SERVICE_IS_NOT_AVAILABLE_IN_READ_ONLY_MODE);
@@ -1613,7 +1613,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                 validateOsgiBundle(tempFile, fileName);
             }
 
-            SnapshotBundleInstaller.Result result = newLocalBundleInstaller().installUpload(tempFile);
+            SnapshotBundleInstaller.Result result = newLocalBundleInstaller().installUpload(tempFile, forceUpdate);
             invalidateUpdatesCache();
             if (result.getDeployed() == 0) {
                 if (logger.isInfoEnabled()) {
@@ -1624,7 +1624,8 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                         + " is already installed in this version or a more recent one");
             }
             if (logger.isInfoEnabled()) {
-                logger.info("Module {} deployed successfully via upload", sanitizeForLog(fileName));
+                logger.info("Module {} deployed successfully via upload{}", sanitizeForLog(fileName),
+                        forceUpdate ? " (force update)" : "");
             }
             return DeploymentOutcome.deployed("Module " + fileName + " deployed successfully");
         } finally {
@@ -1766,7 +1767,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     }
 
     @Override
-    public DeploymentOutcome importModuleArchive(InputStream zipStream, String archiveName) throws IOException {
+    public DeploymentOutcome importModuleArchive(InputStream zipStream, String archiveName, boolean forceUpdate) throws IOException {
         checkExportAvailability();
 
         SettingsBean settingsBean = SettingsBean.getInstance();
@@ -1793,10 +1794,14 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
             List<Map<String, Object>> script = provisioningManager.parseScript(resolvedYaml, YAML_FORMAT);
             SnapshotScriptValidator.validate(script, extractDirUri);
+            List<SnapshotBundleInstaller.BundleRequest> requests = SnapshotBundleInstaller.requests(script);
+            if (forceUpdate) {
+                requests.replaceAll(SnapshotBundleInstaller.BundleRequest::forced);
+            }
             SnapshotBundleInstaller.Result result = new SnapshotBundleInstaller(
                     new ModuleManagerBundleOperations(getModuleManager(), bundleContext),
                     SnapshotBundleInstaller::resolveLocation)
-                    .install(SnapshotBundleInstaller.requests(script));
+                    .install(requests);
             invalidateUpdatesCache();
             if (logger.isInfoEnabled()) {
                 logger.info("Module archive '{}' imported successfully ({} JARs extracted, {} bundle(s) deployed, {} already installed)",

@@ -120,6 +120,20 @@
     background-color: var(--moon-color-danger_plain20);
 }
 
+.forceGroup {
+    display: flex;
+    flex-direction: column;
+    gap: var(--moon-spacing-nano);
+}
+
+.forceLabel {
+    display: flex;
+    gap: var(--moon-spacing-small);
+    align-items: center;
+
+    cursor: pointer;
+}
+
 .helperText {
     color: var(--moon-color-gray_dark); /* A11y MED: lifted from #666 for ≥7:1 */
 }

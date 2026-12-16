@@ -32,12 +32,12 @@ final class SnapshotBundleInstaller {
     static final String INSTALL_BUNDLE = "installBundle";
     static final String INSTALL_AND_START_BUNDLE = "installAndStartBundle";
     static final String INSTALL_OR_UPGRADE_BUNDLE = "installOrUpgradeBundle";
+    static final String FORCE_UPDATE = "forceUpdate";
 
     private static final String URL = "url";
     private static final String AUTO_START = "autoStart";
     private static final String START_LEVEL = "startLevel";
     private static final String IGNORE_CHECKS = "ignoreChecks";
-    private static final String FORCE_UPDATE = "forceUpdate";
     private static final String UNINSTALL_PREVIOUS_VERSION = "uninstallPreviousVersion";
     private static final String MVN_PREFIX = "mvn:";
     private static final String HTTPS_PREFIX = "https:";
@@ -100,6 +100,13 @@ final class SnapshotBundleInstaller {
 
         boolean isUninstallPreviousRequested() {
             return isUpgrade() || isSet(UNINSTALL_PREVIOUS_VERSION);
+        }
+
+        /** This request with {@code forceUpdate} set. */
+        BundleRequest forced() {
+            Map<String, Object> forcedOptions = new HashMap<>(options);
+            forcedOptions.put(FORCE_UPDATE, Boolean.TRUE);
+            return new BundleRequest(location, operation, forcedOptions);
         }
     }
 

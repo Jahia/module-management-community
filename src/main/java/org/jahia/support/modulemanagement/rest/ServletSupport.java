@@ -103,6 +103,11 @@ final class ServletSupport {
                 + ",\"skipped\":" + outcome.isSkipped() + "}";
     }
 
+    /** Whether the value of the {@code force} form field asks for a force update. */
+    static boolean isForceRequested(String value) {
+        return value != null && "true".equalsIgnoreCase(value.trim());
+    }
+
     /**
      * Strips directory components and control characters from a browser-supplied file name so it
      * is safe to use in file operations and safe to write into logs (no CR/LF log injection).

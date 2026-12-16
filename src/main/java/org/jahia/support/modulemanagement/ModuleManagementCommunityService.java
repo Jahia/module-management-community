@@ -17,12 +17,13 @@ public interface ModuleManagementCommunityService {
     /**
      * Deploy an uploaded module JAR to the OSGi framework via the provisioning manager.
      *
-     * @param fileStream the input stream of the JAR file
-     * @param fileName   the original file name (used for logging and validation)
+     * @param fileStream  the input stream of the JAR file
+     * @param fileName    the original file name (used for logging and validation)
+     * @param forceUpdate reinstall the module even when the same release is already installed
      * @return the result message, and whether the upload was skipped
      * @throws IOException if validation or deployment fails
      */
-    DeploymentOutcome deployUploadedModule(InputStream fileStream, String fileName) throws IOException;
+    DeploymentOutcome deployUploadedModule(InputStream fileStream, String fileName, boolean forceUpdate) throws IOException;
 
     /**
      * Execute an uploaded provisioning YAML script directly via the provisioning manager.
@@ -64,10 +65,11 @@ public interface ModuleManagementCommunityService {
      *
      * @param zipStream   stream of the uploaded ZIP file
      * @param archiveName original file name (used for logging)
+     * @param forceUpdate reinstall each bundle even when the same release is already installed
      * @return the summary message, and whether every bundle was skipped
      * @throws IOException if extraction or execution fails
      */
-    DeploymentOutcome importModuleArchive(InputStream zipStream, String archiveName) throws IOException;
+    DeploymentOutcome importModuleArchive(InputStream zipStream, String archiveName, boolean forceUpdate) throws IOException;
 
     UpdateModulesResult updateModules(boolean jahiaOnly, boolean dryRun, List<String> filters, boolean autostart, boolean uninstallPrevious, boolean forceUpdateAll, boolean onStartup) throws IOException;
 

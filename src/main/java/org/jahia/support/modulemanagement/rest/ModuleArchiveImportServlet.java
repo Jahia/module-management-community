@@ -60,11 +60,14 @@ public class ModuleArchiveImportServlet extends AbstractModuleManagementServlet 
             upload.setFileSizeMax(MAX_ARCHIVE_SIZE);
 
             FileItemIterator iterator = upload.getItemIterator(request);
+            boolean forceUpdate = false;
             while (iterator.hasNext()) {
                 FileItemStream item = iterator.next();
                 String fieldName = item.getFieldName();
-                if (!item.isFormField() && ("archive".equals(fieldName) || "file".equals(fieldName))) {
-                    processArchiveItem(item, response, writer, currentUser);
+                if (item.isFormField() && ModuleUploadServlet.FORCE_FIELD.equals(fieldName)) {
+                    forceUpdate = ModuleUploadServlet.readForceField(item);
+                } else if (!item.isFormField() && ("archive".equals(fieldName) || "file".equals(fieldName))) {
+                    processArchiveItem(item, response, writer, currentUser, forceUpdate);
                     return;
                 }
             }
@@ -83,7 +86,8 @@ public class ModuleArchiveImportServlet extends AbstractModuleManagementServlet 
         }
     }
 
-    private void processArchiveItem(FileItemStream item, HttpServletResponse response, PrintWriter writer, JahiaUser currentUser) throws IOException {
+    private void processArchiveItem(FileItemStream item, HttpServletResponse response, PrintWriter writer,
+                                    JahiaUser currentUser, boolean forceUpdate) throws IOException {
         String fileName = ServletSupport.sanitizeFileName(item.getName(), "archive.zip");
         if (!fileName.toLowerCase().endsWith(".zip")) {
             response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
@@ -98,7 +102,7 @@ public class ModuleArchiveImportServlet extends AbstractModuleManagementServlet 
 
         try (InputStream stream = item.openStream()) {
             writer.write(ServletSupport.toJson(
-                    moduleManagementCommunityService.importModuleArchive(stream, fileName)));
+                    moduleManagementCommunityService.importModuleArchive(stream, fileName, forceUpdate)));
         }
     }
 

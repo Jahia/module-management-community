@@ -19,6 +19,7 @@ import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
 
 /**
  * HTTP servlet that handles JAR file uploads for module deployment
@@ -34,6 +35,8 @@ public class ModuleUploadServlet extends AbstractModuleManagementServlet {
 
     private static final Logger logger = LoggerFactory.getLogger(ModuleUploadServlet.class);
     private static final long MAX_FILE_SIZE = 150 * 1024 * 1024L; // 150 MB
+    static final String FORCE_FIELD = "force";
+    private static final int FORCE_FIELD_MAX_BYTES = 16;
     private static final String ERROR_DEPLOY_FAILED = "{\"error\":\"Module deployment failed\"}";
 
     private final transient ModuleManagementCommunityService moduleManagementCommunityService;
@@ -57,10 +60,13 @@ public class ModuleUploadServlet extends AbstractModuleManagementServlet {
             upload.setFileSizeMax(MAX_FILE_SIZE);
 
             FileItemIterator iterator = upload.getItemIterator(request);
+            boolean forceUpdate = false;
             while (iterator.hasNext()) {
                 FileItemStream item = iterator.next();
-                if (!item.isFormField() && "file".equals(item.getFieldName())) {
-                    processFileItem(item, writer, currentUser);
+                if (item.isFormField() && FORCE_FIELD.equals(item.getFieldName())) {
+                    forceUpdate = readForceField(item);
+                } else if (!item.isFormField() && "file".equals(item.getFieldName())) {
+                    processFileItem(item, writer, currentUser, forceUpdate);
                     return;
                 }
             }
@@ -79,7 +85,15 @@ public class ModuleUploadServlet extends AbstractModuleManagementServlet {
         }
     }
 
-    private void processFileItem(FileItemStream item, PrintWriter writer, JahiaUser currentUser) throws IOException {
+    /** Reads the {@code force} field, which the multipart body must send before the file. */
+    static boolean readForceField(FileItemStream item) throws IOException {
+        try (InputStream stream = item.openStream()) {
+            return ServletSupport.isForceRequested(new String(stream.readNBytes(FORCE_FIELD_MAX_BYTES), StandardCharsets.UTF_8));
+        }
+    }
+
+    private void processFileItem(FileItemStream item, PrintWriter writer, JahiaUser currentUser, boolean forceUpdate)
+            throws IOException {
         String fileName = ServletSupport.sanitizeFileName(item.getName(), "upload.jar");
         String lowerName = fileName.toLowerCase();
         if (logger.isInfoEnabled()) {
@@ -92,7 +106,7 @@ public class ModuleUploadServlet extends AbstractModuleManagementServlet {
                 writer.write("{\"message\":" + ServletSupport.toJsonString(result) + "}");
             } else {
                 writer.write(ServletSupport.toJson(
-                        moduleManagementCommunityService.deployUploadedModule(stream, fileName)));
+                        moduleManagementCommunityService.deployUploadedModule(stream, fileName, forceUpdate)));
             }
         }
     }

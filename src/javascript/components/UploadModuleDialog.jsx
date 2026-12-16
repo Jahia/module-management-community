@@ -1,6 +1,7 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
     Button,
+    Checkbox,
     Loader,
     Modal,
     ModalBody,
@@ -25,6 +26,7 @@ const TITLE_ID = 'upload-module-dialog-title';
 const MODE_LABEL_ID = 'upload-module-dialog-mode-label';
 const HINT_ID = 'upload-dropzone-hint';
 const SELECTED_HINT_ID = 'upload-dropzone-selected-hint';
+const FORCE_HINT_ID = 'upload-force-hint';
 
 const formatSize = bytes => (bytes / 1024 / 1024).toFixed(2);
 
@@ -36,6 +38,7 @@ const MODE_CONFIG = {
         icon: '📦',
         dropzoneKey: 'label.upload.dialog.dropzone',
         deployKey: 'label.upload.dialog.deploy',
+        forceDeployKey: 'label.upload.dialog.forceDeploy',
         uploadingKey: 'label.upload.dialog.deploying',
         hintKey: 'label.upload.dialog.hint',
         validationKey: 'label.upload.validation.notJar',
@@ -46,6 +49,7 @@ const MODE_CONFIG = {
         icon: '🗜️',
         dropzoneKey: 'label.import.dialog.dropzone',
         deployKey: 'label.import.dialog.import',
+        forceDeployKey: 'label.import.dialog.forceImport',
         uploadingKey: 'label.import.dialog.importing',
         hintKey: 'label.import.dialog.hint',
         validationKey: 'label.import.validation.notZip',
@@ -84,6 +88,36 @@ const getStatusRowClass = ({isUploading, isSuccess, isSkipped}) => {
     return isUploading ? styles.statusRow : styles.srOnly;
 };
 
+const getDeployKey = (config, forceUpdate) => (forceUpdate && config.forceDeployKey ? config.forceDeployKey : config.deployKey);
+
+// Reinstalls a version that is already installed, as the force update of a provisioning script does
+const ForceUpdateOption = ({isChecked, isDisabled, onChange}) => {
+    const {t} = useTranslation('module-management-community');
+    return (
+        <div className={styles.forceGroup}>
+            <label className={styles.forceLabel}>
+                <Checkbox
+                    checked={isChecked}
+                    isDisabled={isDisabled}
+                    aria-describedby={FORCE_HINT_ID}
+                    data-testid="upload-force-update"
+                    onChange={(e, value, checked) => onChange(checked)}
+                />
+                <span>{t('label.upload.dialog.force')}</span>
+            </label>
+            <Typography id={FORCE_HINT_ID} variant="caption" className={styles.helperText}>
+                {t('label.upload.dialog.forceHint')}
+            </Typography>
+        </div>
+    );
+};
+
+ForceUpdateOption.propTypes = {
+    isChecked: PropTypes.bool.isRequired,
+    isDisabled: PropTypes.bool.isRequired,
+    onChange: PropTypes.func.isRequired
+};
+
 /**
  * Dialog for deploying a single module JAR **or** importing a module snapshot ZIP archive.
  *
@@ -108,6 +142,8 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
     const [statusMessage, setStatusMessage] = useState('');
     // Polite confirmation of the file the user picked or dropped
     const [selectionMessage, setSelectionMessage] = useState('');
+    // Reinstall a version that is already installed; never kept between uploads
+    const [forceUpdate, setForceUpdate] = useState(false);
 
     const isZipMode = mode === 'zip';
     const config = MODE_CONFIG[mode] || MODE_CONFIG.jar;
@@ -118,6 +154,7 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
         setStatusMessage('');
         setSelectionMessage('');
         setIsDragging(false);
+        setForceUpdate(false);
         followUploadFocus.current = false;
     };
 
@@ -228,6 +265,11 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
 
         const formData = new FormData();
         const fieldName = isZipMode ? 'archive' : 'file';
+        // The server reads the force field before the file
+        if (forceUpdate) {
+            formData.append('force', 'true');
+        }
+
         formData.append(fieldName, selectedFile, selectedFile.name);
 
         const url = isZipMode ? IMPORT_URL : UPLOAD_URL;
@@ -268,9 +310,10 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
     const isSkipped = status === 'skipped';
     // The result screen of an upload, deployed or skipped
     const isDone = isSuccess || isSkipped;
+    const showForce = !isDone && Boolean(config.forceDeployKey);
 
     const dropzoneLabel = t(config.dropzoneKey);
-    const deployLabel = t(config.deployKey);
+    const deployLabel = t(getDeployKey(config, forceUpdate));
     const uploadingLabel = t(config.uploadingKey);
     const hintLabel = t(config.hintKey);
 
@@ -414,6 +457,9 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
                             {hintLabel}
                         </Typography>
                     )}
+
+                    {/* The provisioning script mode has no force option: the script sets forceUpdate itself */}
+                    {showForce && <ForceUpdateOption isChecked={forceUpdate} isDisabled={isUploading} onChange={setForceUpdate}/>}
                 </ModalBody>
 
                 {/* The footer lays its children out right to left: the primary action comes first */}

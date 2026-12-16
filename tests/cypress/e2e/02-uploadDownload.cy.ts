@@ -229,10 +229,10 @@ describe('Upload / Download module functionality', () => {
     });
 
     // ===========================================================================
-    // 12b. UPLOAD AN INSTALLED VERSION: SKIPPED AS A WARNING
+    // 12b. UPLOAD AN INSTALLED VERSION: SKIPPED AS A WARNING, THEN FORCED
     // ===========================================================================
 
-    describe('Upload of an installed version: skipped as a warning', () => {
+    describe('Upload of an installed version: skipped as a warning, reinstalled with Force update', () => {
         const REUPLOAD_MODULE = 'org.jahia.test.upload-again';
         const REUPLOAD_VERSION = '2.0.0';
         const FILE_NAME = `${REUPLOAD_MODULE}-${REUPLOAD_VERSION}.jar`;
@@ -277,6 +277,36 @@ describe('Upload / Download module functionality', () => {
             cy.contains('Module deployed successfully').should('not.exist');
             // The installed bundle is still the first build
             manifestHeader(REUPLOAD_MODULE, REUPLOAD_VERSION, BUILD_HEADER).should('equal', 'first');
+        });
+
+        it('offers Force update in the jar and zip modes only, unchecked after a mode change', () => {
+            visitPage();
+            openUploadDialog();
+            cy.get('[data-testid="upload-module-dialog"]').within(() => {
+                cy.get('[data-testid="upload-force-update"]').should('not.be.checked').check();
+                cy.get('[data-testid="upload-force-update"]').should('have.attr', 'aria-describedby').then(id => {
+                    cy.get(`#${id}`).should('contain.text', 'Redeploys even when this version is already installed');
+                });
+                cy.contains('label', 'Force update (reinstall the same version)').should('be.visible');
+                cy.get('input[type="radio"][value="zip"]').click();
+                cy.get('[data-testid="upload-force-update"]').should('not.be.checked');
+                cy.get('input[type="radio"][value="yaml"]').click();
+                cy.get('[data-testid="upload-force-update"]').should('not.exist');
+                cy.contains('set forceUpdate: true in the script').should('be.visible');
+            });
+        });
+
+        it('reinstalls the same version when Force update is checked', () => {
+            visitPage();
+            openUploadDialog();
+            deployFromUploadDialog(FILE_NAME, build('second'), true).then(answer => {
+                expect(answer.status).to.equal(200);
+                expect(answer.skipped).to.equal(false);
+                expect(answer.message).to.equal(`Module ${FILE_NAME} deployed successfully`);
+            });
+            // The bundle now holds the second build, and runs
+            waitForManifestHeader(REUPLOAD_MODULE, REUPLOAD_VERSION, BUILD_HEADER, 'second');
+            waitForInstalledVersions(REUPLOAD_MODULE, [`${REUPLOAD_VERSION}:${BUNDLE_ACTIVE}`]);
         });
     });
 

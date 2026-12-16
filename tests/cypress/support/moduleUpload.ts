@@ -50,8 +50,11 @@ const observeNextUpload = (win: AnswerWindow) => {
     };
 };
 
-/** Selects the file in the open Upload dialog, clicks "Deploy" and yields the status, message and skipped flag of the answer */
-export const deployFromUploadDialog = (fileName: string, contents: Buffer): Cypress.Chainable<UploadAnswer> => {
+/**
+ * Selects the file in the open Upload dialog, clicks "Deploy" (or checks "Force update" and clicks
+ * "Force deploy") and yields the status, message and skipped flag of the answer
+ */
+export const deployFromUploadDialog = (fileName: string, contents: Buffer, forceUpdate = false): Cypress.Chainable<UploadAnswer> => {
     cy.window().then(win => observeNextUpload(win as AnswerWindow));
     cy.get('[data-testid="upload-module-dialog"]').should('be.visible').within(() => {
         cy.get('input[type="file"]').selectFile(
@@ -59,7 +62,12 @@ export const deployFromUploadDialog = (fileName: string, contents: Buffer): Cypr
             {force: true}
         );
         cy.contains(fileName).should('be.visible');
-        cy.contains('button', 'Deploy').should('not.be.disabled').click();
+        if (forceUpdate) {
+            cy.get('[data-testid="upload-force-update"]').check();
+            cy.contains('button', 'Force deploy').should('not.be.disabled').click();
+        } else {
+            cy.contains('button', 'Deploy').should('not.be.disabled').click();
+        }
     });
     return cy.window().its(ANSWER_KEY, {timeout: UPLOAD_TIMEOUT}) as Cypress.Chainable<UploadAnswer>;
 };
