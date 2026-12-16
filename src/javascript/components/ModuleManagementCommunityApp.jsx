@@ -81,7 +81,8 @@ const ModuleManagementCommunityApp = () => {
 
     const [sortBy, setSortBy] = useState('name');
     const [sortDirection, setSortDirection] = useState('ascending');
-    const [filters, setFilters] = useState(DEFAULT_FILTERS);
+    // "Show updates only" is kept in the preferences, so it outlives a reload.
+    const [filters, setFilters] = useState(() => ({...DEFAULT_FILTERS, updatesOnly: Boolean(preferences.updatesOnly)}));
     const [dependentUpdates, setDependentUpdates] = useState({});
     const [currentPage, setCurrentPage] = useState(1);
     const [itemsPerPage, setItemsPerPage] = useState(DEFAULT_ITEMS_PER_PAGE);
@@ -217,20 +218,31 @@ const ModuleManagementCommunityApp = () => {
 
     // ── Handlers ───────────────────────────────────────────────────────────────
 
+    const rememberUpdatesOnly = updatesOnly => {
+        if (Boolean(preferences.updatesOnly) !== updatesOnly) {
+            setPreferences({...preferences, updatesOnly});
+        }
+    };
+
     const changeFilter = (key, value) => {
         setFilters(old => ({...old, [key]: value}));
         setCurrentPage(1);
+        if (key === 'updatesOnly') {
+            rememberUpdatesOnly(value);
+        }
     };
 
     const clearFilters = () => {
         setFilters(DEFAULT_FILTERS);
         setCurrentPage(1);
+        rememberUpdatesOnly(false);
     };
 
     // The summary counts every installed module, of every type, so its button drops the other filters to show each one it counted.
     const showJump = jump => {
         setFilters({...DEFAULT_FILTERS, types: BUNDLE_TYPES, jumps: [jump]});
         setCurrentPage(1);
+        rememberUpdatesOnly(false);
     };
 
     const changeSort = useCallback((key, direction) => {

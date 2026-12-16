@@ -381,6 +381,45 @@ describe('Module Management Community — updates toolbar', () => {
         });
     });
 
+    it('"Show updates only" outlives a reload, and Clear filters forgets it', () => {
+        const testBundle = 'module-management-community';
+        const updatesChip = '[data-testid="filter-chip"][data-filter="updates"]';
+        cy.intercept('POST', '**/modules/graphql', req => {
+            const index = operationsOf(req.body).findIndex(operation => operation?.operationName === 'AvailableUpdates');
+            if (index >= 0) {
+                req.alias = 'AvailableUpdatesResult';
+                req.continue(res => {
+                    const result = operationsOf(res.body)[index];
+                    if (result?.data) {
+                        result.data.admin.modulesManagement.availableUpdates = [`${testBundle}/0.0.1:99.0.0`];
+                    }
+                });
+            }
+        });
+        const rows = () => cy.get('[data-testid="modules-table"] tbody tr', {timeout: 15000});
+        visitPage();
+        cy.get(`${updatesChip} [data-testid="filter-chip-edit"]`).click();
+        cy.get('[data-testid="filter-updates"]').click();
+        cy.get('[data-testid="filter-editor-close"]').click();
+        rows().should('have.length', 1).and('contain.text', testBundle);
+
+        cy.reload();
+        cy.get(root, {timeout: 10000}).should('be.visible');
+        rows().should('have.length', 1).and('contain.text', testBundle);
+        cy.get(updatesChip).should('contain.text', 'available only');
+        cy.get('[data-testid="modules-count-status"]').should('contain.text', 'Modules matching the filters: 1 of');
+        cy.get(`${updatesChip} [data-testid="filter-chip-edit"]`).click();
+        cy.get('[data-testid="filter-updates"] input').should('be.checked');
+        cy.get('[data-testid="filter-editor-close"]').click();
+
+        cy.get('[data-testid="filter-clear"]').click();
+        rows().should('have.length.greaterThan', 1);
+        cy.reload();
+        cy.get(root, {timeout: 10000}).should('be.visible');
+        rows().should('have.length.greaterThan', 1);
+        cy.get(updatesChip).should('not.contain.text', 'available only');
+    });
+
     it('the availableUpdates field takes force, and a forced check moves the time of the last check forward', () => {
         const query = (force: boolean) => cy.request({
             method: 'POST',
