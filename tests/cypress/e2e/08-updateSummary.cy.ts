@@ -130,7 +130,8 @@ describe('Module Management Community — update summary', () => {
             .and('have.attr', 'aria-label', '1 major: show the modules with a major update');
         cy.get('[data-testid="update-summary-jump"][data-jump="minor"]').should('have.text', '1 minor');
         cy.get('[data-testid="update-summary-jump"][data-jump="patch"]').should('have.text', '2 patch');
-        cy.get('[data-testid="update-summary"]').should('contain.text', 'Latest updates checked at');
+        // The time of the check shows next to Refresh, and not twice
+        cy.get('[data-testid="update-summary"]').should('not.contain.text', 'Latest updates checked at');
     });
 
     it('names the kind of each update in the Available version column, a major one in the warning color', () => {
@@ -280,6 +281,31 @@ describe('Module Management Community — updates toolbar', () => {
             expect(Date.parse(forced.lastUpdateTime), 'the server checked again').to.be.greaterThan(Date.parse(first.lastUpdateTime ?? '1970-01-01T00:00:00Z'));
         });
         cy.get('[data-testid="modules-count-status"]').should('exist');
+    });
+
+    it('shows the time of the last check next to Refresh, as text that describes the button', () => {
+        let lastUpdateTime: string;
+        cy.intercept('POST', '**/modules/graphql', req => {
+            const index = operationsOf(req.body).findIndex(operation => operation?.operationName === 'AvailableUpdates');
+            if (index >= 0) {
+                req.alias = 'AvailableUpdatesResult';
+                req.continue(res => {
+                    lastUpdateTime = operationsOf(res.body)[index]?.data?.admin?.modulesManagement?.lastUpdateTime;
+                });
+            }
+        });
+        visitPage();
+        cy.wait('@AvailableUpdatesResult').then(() => expect(lastUpdateTime, 'a server that checks the updates').to.be.a('string'));
+        cy.get('[data-testid="last-update"]')
+            .should('be.visible')
+            .and('contain.text', 'Latest updates checked at')
+            .find('time')
+            .should(time => expect(time.attr('datetime')).to.equal(lastUpdateTime));
+        cy.get('[data-testid="last-update"]').invoke('attr', 'id').then(id => {
+            cy.get('[data-testid="refresh-btn"]')
+                .should('have.attr', 'aria-describedby', id)
+                .and('not.have.attr', 'title');
+        });
     });
 
     it('the availableUpdates field takes force, and a forced check moves the time of the last check forward', () => {

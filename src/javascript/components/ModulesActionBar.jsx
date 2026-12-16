@@ -1,12 +1,12 @@
 import React, {useId, useState} from 'react';
 import * as PropTypes from 'prop-types';
-import {useTranslation} from 'react-i18next';
-import {Button, Close, CloudDownload, MoreVert, Reload, Upload} from '@jahia/moonstone';
+import {Trans, useTranslation} from 'react-i18next';
+import {Button, Close, CloudDownload, MoreVert, Reload, Typography, Upload} from '@jahia/moonstone';
+import dayjs from 'dayjs';
 import {ActionMenuItem, CheckMenuItem} from './menu/MenuItems';
 import {AccessibleMenu, MenuGroup} from './menu/AccessibleMenu';
 import {isNonDefault, UpdateOptionsPopover} from './UpdateOptionsPopover';
 import styles from './ModuleManagementCommunityApp.scss';
-import menuStyles from './menu/menus.scss';
 import {useMenuButton, useReturnFocus} from '../hooks/useMenuButton';
 
 const CLUSTER_OPERATIONS = [
@@ -23,7 +23,7 @@ export const ModulesActionBar = ({
     isFiltered,
     isClustered,
     hasUpdates,
-    lastUpdate,
+    lastUpdateTime,
     preferences,
     onPreferencesChange,
     onRefresh,
@@ -67,7 +67,6 @@ export const ModulesActionBar = ({
     };
 
     const updateMode = preferences.dryRun ? t('label.updateAllBadgeDry') : t('label.updateAllBadgeLive');
-    const lastUpdateText = lastUpdate ? t('label.lastUpdate', {date: lastUpdate, interpolation: {escapeValue: false}}) : undefined;
 
     return (
         <>
@@ -75,12 +74,19 @@ export const ModulesActionBar = ({
                     icon={<Reload/>}
                     label={t('label.refresh')}
                     aria-label={t('label.refreshNow')}
-                    title={lastUpdateText}
-                    aria-describedby={lastUpdateText ? lastUpdateId : undefined}
+                    aria-describedby={lastUpdateTime ? lastUpdateId : undefined}
                     aria-busy={isLoading || undefined}
                     data-testid="refresh-btn"
                     onClick={handleRefresh}/>
-            {lastUpdateText && <span id={lastUpdateId} className={menuStyles.srOnly}>{lastUpdateText}</span>}
+            {lastUpdateTime && (
+                <Typography variant="caption" component="span" id={lastUpdateId} className={styles.lastUpdate} data-testid="last-update">
+                    <Trans t={t}
+                           i18nKey="label.lastUpdate"
+                           values={{date: dayjs(lastUpdateTime).format('DD/MM/YYYY HH:mm')}}
+                           tOptions={{interpolation: {escapeValue: false}}}
+                           components={{time: <time dateTime={lastUpdateTime}/>}}/>
+                </Typography>
+            )}
             <Button variant="ghost"
                     icon={<Upload/>}
                     label={t('label.upload.module')}
@@ -176,7 +182,7 @@ ModulesActionBar.propTypes = {
     isFiltered: PropTypes.bool.isRequired,
     isClustered: PropTypes.bool.isRequired,
     hasUpdates: PropTypes.bool.isRequired,
-    lastUpdate: PropTypes.string,
+    lastUpdateTime: PropTypes.string,
     preferences: PropTypes.object.isRequired,
     onPreferencesChange: PropTypes.func.isRequired,
     onRefresh: PropTypes.func.isRequired,

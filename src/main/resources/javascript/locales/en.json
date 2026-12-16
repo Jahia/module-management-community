@@ -213,7 +213,7 @@
         "patch": "Patch updates"
       }
     },
-    "lastUpdate": "Latest updates checked at {{date}}",
+    "lastUpdate": "Latest updates checked at <time>{{date}}</time>",
     "loading": "Loading...",
     "pagination": {
       "itemsPerPage": "Rows per page",

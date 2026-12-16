@@ -4,7 +4,6 @@ import gql from 'graphql-tag';
 import {useTranslation} from 'react-i18next';
 import {useNotifications} from '@jahia/react-material';
 import {Banner, Button, DataTable, EmptyData, Header, Help, LayoutContent, Paper} from '@jahia/moonstone';
-import dayjs from 'dayjs';
 import styles from './ModuleManagementCommunityApp.scss';
 import {getComparator, resolveAllDependentModules} from '../utils/moduleUtils';
 import {buildModuleFilter, BUNDLE_TYPES, DEFAULT_FILTERS, isDefaultFilters, toStateName} from '../utils/moduleFilters';
@@ -124,7 +123,6 @@ const ModuleManagementCommunityApp = () => {
     const modulesManagement = installedData?.admin?.modulesManagement;
     const isClustered = Boolean(modulesManagement?.clustered);
     const lastUpdateTime = updatesData?.admin?.modulesManagement?.lastUpdateTime;
-    const lastUpdate = lastUpdateTime ? dayjs(lastUpdateTime).format('DD/MM/YYYY HH:mm') : undefined;
 
     const updates = useMemo(() => (updatesData?.admin?.modulesManagement?.availableUpdates || [])
         .map(parseEntry)
@@ -461,7 +459,7 @@ const ModuleManagementCommunityApp = () => {
                                 isFiltered={isFiltered}
                                 isClustered={isClustered}
                                 hasUpdates={updates.length > 0}
-                                lastUpdate={lastUpdate}
+                                lastUpdateTime={lastUpdateTime}
                                 preferences={preferences}
                                 onPreferencesChange={setPreferences}
                                 onRefresh={handleRefresh}
@@ -481,7 +479,7 @@ const ModuleManagementCommunityApp = () => {
                 {/* The admin shell holds the main landmark, so the table area is a named region inside it. */}
                 <section className={styles.tableArea} aria-labelledby={TABLE_HEADING_ID}>
                     <h2 id={TABLE_HEADING_ID} className={styles.srOnly}>{t('label.table.title')}</h2>
-                    {updatesData && !error && <UpdateSummary modules={modules} lastUpdate={lastUpdate} onShowJump={showJump}/>}
+                    {updatesData && !error && <UpdateSummary modules={modules} lastUpdate={lastUpdateTime} onShowJump={showJump}/>}
                     <ModuleFilters filters={filters} states={states} supports={supports} hasUpdates={updates.length > 0} onChange={changeFilter}/>
                     {content}
                 </section>
