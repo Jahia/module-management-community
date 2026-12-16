@@ -384,6 +384,25 @@ describe('Upload / Download module functionality', () => {
             });
         });
 
+        it('"Download archive" downloads a non-empty archive from the server', () => {
+            visitPage();
+            cy.intercept('GET', '**/modules/module-management-community/export*').as('exportDownload');
+            openExportDialog();
+            cy.get('[data-testid="export-modules-dialog"]').within(() => {
+                // Without the JAR files the archive stays small
+                cy.get('[data-testid="embed-all-toggle"]').click({force: true});
+                cy.contains('button', 'Download archive').click();
+            });
+            cy.wait('@exportDownload', {timeout: 60000}).its('response.statusCode').should('equal', 200);
+            cy.get('[data-testid="export-modules-dialog"]', {timeout: 60000}).should('not.exist');
+            const fileName = `module-snapshot-${new Date().toISOString().split('T')[0]}.zip`;
+            cy.readFile(`${Cypress.config('downloadsFolder')}/${fileName}`, 'binary', {timeout: 30000}).should(archive => {
+                expect(archive.length, 'size of the archive').to.be.greaterThan(22);
+                // A zip file starts with the local file header signature
+                expect(archive.slice(0, 2), 'zip signature').to.equal('PK');
+            });
+        });
+
         it('export URL contains embedAll=false when embed toggle is turned off', () => {
             visitPage();
             stubExport();
