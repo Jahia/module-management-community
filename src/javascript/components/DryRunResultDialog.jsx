@@ -42,30 +42,32 @@ export const DryRunResultDialog = ({isOpen, onClose, modules, yamlScript, skippe
 
     useEffect(() => clearCopyTimer, []);
 
+    const showMessage = useCallback(message => {
+        // Empty the region first, so a second identical message is announced again
+        clearCopyTimer();
+        setCopyMessage('');
+        copyTimer.current = setTimeout(() => setCopyMessage(message), 100);
+    }, []);
+
     const handleCopy = useCallback(() => {
         const successMessage = isYaml ? t('label.dryRun.dialog.copiedYaml') : t('label.dryRun.dialog.copiedCurl');
-        const showMessage = message => {
-            // Empty the region first, so a second identical message is announced again
-            clearCopyTimer();
-            setCopyMessage('');
-            copyTimer.current = setTimeout(() => setCopyMessage(message), 100);
-        };
-
         writeToClipboard(activeContent).then(
             () => showMessage(successMessage),
             () => showMessage(t('label.dryRun.dialog.copyFailed'))
         );
-    }, [activeContent, isYaml, t]);
+    }, [activeContent, isYaml, t, showMessage]);
 
     const handleDownload = useCallback(() => {
+        const fileName = isYaml ? 'provisioning.yaml' : 'deploy.sh';
         const blob = new Blob([activeContent], {type: isYaml ? 'text/yaml' : 'text/x-sh'});
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = isYaml ? 'provisioning.yaml' : 'deploy.sh';
+        a.download = fileName;
         a.click();
         URL.revokeObjectURL(url);
-    }, [activeContent, isYaml]);
+        showMessage(t('label.dryRun.dialog.downloaded', {file: fileName}));
+    }, [activeContent, isYaml, t, showMessage]);
 
     const handleViewChange = mode => {
         setViewMode(mode);
@@ -171,7 +173,7 @@ export const DryRunResultDialog = ({isOpen, onClose, modules, yamlScript, skippe
                                 </div>
                             </div>
 
-                            {/* Copy result: visible, and announced politely */}
+                            {/* Copy and download result: visible, and announced politely */}
                             <div role="status" className={styles.copyStatus}>
                                 {copyMessage}
                             </div>

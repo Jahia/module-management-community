@@ -349,6 +349,7 @@
         "title": "Dry run — Update preview",
         "subtitle": "{{count}} module(s) would be updated",
         "downloadSh": "Download .sh",
+        "downloaded": "{{file}} downloaded",
         "curlHint": "Replace <user>:<password> with your Jahia credentials before running.",
         "copiedCurl": "The cURL command was copied to the clipboard.",
         "copiedYaml": "The YAML script was copied to the clipboard.",
