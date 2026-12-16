@@ -543,27 +543,24 @@ describe('Module Management Community', () => {
             cy.contains('Settings are saved automatically').scrollIntoView().should('be.visible');
         });
 
-        it('the Update all item shows "(DRY)" by default', () => {
-            openMoreActionsMenu();
-            cy.get('[data-testid="update-all-btn"]').should('contain.text', '(DRY)');
+        it('the Update all button says "dry run" by default', () => {
+            cy.get('[data-testid="update-all-btn"]').should('contain.text', 'Update all (dry run)');
         });
 
-        it('clicking "Apply now" preset switches Update all to "(LIVE)" mode', () => {
+        it('clicking "Apply now" preset switches Update all to live mode', () => {
             openUpdateOptions();
             cy.contains('Apply now').click();
             cy.get('body').type('{esc}');
-            openMoreActionsMenu();
-            cy.get('[data-testid="update-all-btn"]').should('contain.text', '(LIVE)');
+            cy.get('[data-testid="update-all-btn"]').should('contain.text', 'Update all now');
         });
 
-        it('clicking "Safe (dry run)" preset restores "(DRY)" mode', () => {
+        it('clicking "Safe (dry run)" preset restores dry run mode', () => {
             // Open popover, click Apply now (LIVE), then click Safe (dry run) — popover stays open
             openUpdateOptions();
             cy.contains('Apply now').click();
             cy.contains('Safe (dry run)').click();
             cy.get('body').type('{esc}');
-            openMoreActionsMenu();
-            cy.get('[data-testid="update-all-btn"]').should('contain.text', '(DRY)');
+            cy.get('[data-testid="update-all-btn"]').should('contain.text', 'Update all (dry run)');
         });
     });
 
@@ -578,9 +575,8 @@ describe('Module Management Community', () => {
             cy.get('[data-testid="more-actions-btn"]').should('be.visible');
         });
 
-        it('menu contains the Update all, update options and auto refresh items', () => {
+        it('menu contains the update options and auto refresh items', () => {
             openMoreActionsMenu();
-            cy.get('[data-testid="update-all-btn"]').should('be.visible');
             cy.get('[data-testid="update-options-btn"]').should('be.visible');
             cy.get('[data-testid="auto-refresh-toggle"]').should('be.visible');
         });

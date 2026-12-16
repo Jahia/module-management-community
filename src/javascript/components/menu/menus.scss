@@ -32,6 +32,18 @@
     background-color: var(--moon-color-danger_dark);
 }
 
+.dangerButton.dangerButton[data-variant='outlined'][data-color='danger']:not(:disabled) {
+    color: var(--moon-color-danger_dark);
+
+    border-color: var(--moon-color-danger_dark);
+}
+
+.dangerButton.dangerButton[data-variant='outlined'][data-color='danger']:active:not(:disabled) {
+    color: var(--moon-color-white);
+
+    background-color: var(--moon-color-danger_dark);
+}
+
 .dangerButton.dangerButton[data-variant='ghost'][data-color='danger']:not(:disabled) {
     color: var(--moon-color-danger_dark);
 }

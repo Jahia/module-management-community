@@ -308,6 +308,79 @@ describe('Module Management Community — updates toolbar', () => {
         });
     });
 
+    it('Update all is a toolbar button whose label, icon and colour tell the dry run from a live run', () => {
+        let updates = ['module-management-community/0.0.1:99.0.0'];
+        const runs: unknown[] = [];
+        cy.intercept('POST', '**/modules/graphql', req => {
+            const operations = operationsOf(req.body);
+            const update = operations.findIndex(operation => String(operation?.query).includes('updateModules('));
+            if (update >= 0) {
+                runs.push(operations[update].variables);
+                // A live run updates no module of the lab: the test answers it
+                const result = {data: {admin: {modulesManagement: {updateModules: {modules: [], yamlScript: null, skipped: [], unchecked: []}}}}};
+                req.reply(Array.isArray(req.body) ? operations.map((_, i) => (i === update ? result : {errors: [{message: 'Not sent by the test'}]})) : result);
+                return;
+            }
+            const index = operations.findIndex(operation => operation?.operationName === 'AvailableUpdates');
+            if (index >= 0) {
+                req.alias = 'AvailableUpdatesResult';
+                req.continue(res => {
+                    const result = operationsOf(res.body)[index];
+                    if (result?.data) {
+                        result.data.admin.modulesManagement.availableUpdates = updates;
+                    }
+                });
+            }
+        });
+        visitPage();
+        cy.wait('@AvailableUpdatesResult');
+
+        const button = () => cy.get('[data-testid="update-all-btn"]');
+        button().should('be.visible')
+            .and('have.text', 'Update all (dry run)')
+            .and('have.attr', 'data-mode', 'dry-run')
+            .and('not.have.attr', 'aria-disabled');
+        let dryRunIcon: string;
+        button().find('svg').invoke('prop', 'outerHTML').then(html => {
+            dryRunIcon = html as unknown as string;
+        });
+
+        cy.get('[data-testid="more-actions-btn"]').click();
+        cy.get('[data-testid="update-options-btn"]').click();
+        cy.contains('Apply now').click();
+        cy.get('body').type('{esc}');
+
+        button().should('have.text', 'Update all now').and('have.attr', 'data-mode', 'live');
+        button().find('svg').invoke('prop', 'outerHTML').should(html => expect(html).not.to.equal(dryRunIcon));
+        // The live colour is danger_dark, readable on white, and not the accent or warning colour
+        cy.document().then(doc => {
+            const probe = doc.createElement('span');
+            probe.style.color = 'var(--moon-color-danger_dark)';
+            doc.body.appendChild(probe);
+            const dangerDark = doc.defaultView.getComputedStyle(probe).color;
+            probe.remove();
+            button().should('have.css', 'color', dangerDark);
+        });
+
+        // After the live run no update is left: the button stays focused, unavailable, and says why
+        cy.then(() => {
+            updates = [];
+        });
+        cy.get('[data-testid="refresh-btn"]', {timeout: 15000}).should('not.have.attr', 'aria-busy');
+        button().focus();
+        button().click();
+        cy.wait('@AvailableUpdatesResult');
+        cy.then(() => expect(runs, 'one live run').to.deep.equal([{filter: [], dryRun: false, autostart: true, uninstall: true, onStartup: false}]));
+        button().should('have.attr', 'aria-disabled', 'true');
+        cy.focused().should('have.attr', 'data-testid', 'update-all-btn');
+        button().click();
+        cy.then(() => expect(runs, 'an unavailable button runs nothing').to.have.length(1));
+        button().invoke('attr', 'aria-describedby').then(ids => {
+            const text = String(ids).split(' ').map(id => Cypress.$(`[id="${id}"]`).text()).join(' ');
+            expect(text).to.contain('Live mode').and.to.contain('No update available');
+        });
+    });
+
     it('the availableUpdates field takes force, and a forced check moves the time of the last check forward', () => {
         const query = (force: boolean) => cy.request({
             method: 'POST',

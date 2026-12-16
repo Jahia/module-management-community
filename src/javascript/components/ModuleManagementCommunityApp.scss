@@ -78,6 +78,15 @@
     padding: var(--moon-spacing-small) calc(var(--moon-spacing-small) + var(--moon-spacing-nano)) 0;
 }
 
+// A button with aria-disabled keeps its focus, so it takes the look of a disabled outlined button by hand.
+.unavailableButton.unavailableButton[aria-disabled='true'] {
+    color: var(--moon-color-gray_dark);
+
+    border-color: var(--moon-color-gray);
+    background-color: transparent;
+    cursor: not-allowed;
+}
+
 .lastUpdate {
     align-self: center;
     margin-right: var(--moon-spacing-small);
