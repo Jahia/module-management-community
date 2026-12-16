@@ -177,6 +177,10 @@
     },
     "importModule": {
       "button": "Force reimport content",
+      "confirm": {
+        "system": "This is a system module. Its content can be core content that other modules and sites use, and the reimport can overwrite the changes made to it.",
+        "title": "Reimport the content of {{name}}?"
+      },
       "error": "An error occurred while reimporting module content",
       "success": "Module content reimported successfully",
       "tooltip": "Force reimport of the module's JCR content (import XML/ZIP files from META-INF)"
