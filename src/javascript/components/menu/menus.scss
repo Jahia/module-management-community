@@ -41,3 +41,8 @@
 
     background-color: var(--moon-color-danger_dark);
 }
+
+// A ghost accent icon is --moon-color-accent on white, 2.94:1; --moon-color-accent_dark takes it to 5.11:1.
+.accentButton.accentButton[data-variant='ghost'][data-color='accent']:not(:disabled) {
+    color: var(--moon-color-accent_dark);
+}

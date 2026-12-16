@@ -288,10 +288,22 @@ describe('Module Management Community', () => {
             });
         });
 
-        it('renders the row actions that show on hover, with their labels', () => {
+        it('renders the row actions with their labels', () => {
             cy.contains('tr', testBundle).within(() => {
                 cy.get('[data-testid="row-hover-actions"] [aria-label="Show details"]').should('exist');
                 cy.get('[data-testid="row-hover-actions"] [aria-label="Refresh bundle"]').should('exist');
+            });
+        });
+
+        it('shows the row action icons with no hover and no focus in the row', () => {
+            cy.document().then(doc => (doc.activeElement as HTMLElement)?.blur());
+            cy.contains('tr', testBundle).find('[data-testid="row-action-details"]').should($button => {
+                // Cypress moves no real pointer, so a :hover rule never applies here
+                let element = $button[0];
+                while (element) {
+                    expect(element.ownerDocument.defaultView.getComputedStyle(element).opacity, element.className).to.equal('1');
+                    element = element.parentElement;
+                }
             });
         });
 
