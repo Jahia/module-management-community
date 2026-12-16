@@ -4,8 +4,11 @@ import graphql.annotations.annotationTypes.GraphQLDefaultValue;
 import graphql.annotations.annotationTypes.GraphQLDescription;
 import graphql.annotations.annotationTypes.GraphQLField;
 import graphql.annotations.annotationTypes.GraphQLName;
+import org.jahia.modules.graphql.provider.dxm.DataFetchingException;
 import org.jahia.modules.graphql.provider.dxm.util.GqlUtils;
 import org.jahia.osgi.BundleUtils;
+import org.jahia.services.content.JCRSessionFactory;
+import org.jahia.services.usermanager.JahiaUser;
 import org.jahia.support.modulemanagement.ModuleManagementCommunityService;
 
 import javax.jcr.RepositoryException;
@@ -28,7 +31,19 @@ public class ModuleManagementMutationResult {
                                      @GraphQLName("forceUpdateAll") @GraphQLDefaultValue(GqlUtils.SupplierFalse.class) boolean forceUpdateAll,
                                      @GraphQLName("onStartup") @GraphQLDefaultValue(GqlUtils.SupplierFalse.class) boolean onStartup,
                                      @GraphQLName("filters") List<String> filters) throws IOException {
+        checkForceUpdateAll(forceUpdateAll, JCRSessionFactory.getInstance().getCurrentUser());
         return new GqlUpdateModulesResult(moduleManagementCommunityService().updateModules(jahiaOnly, dryRun, filters, autostart, uninstallPrevious, forceUpdateAll, onStartup));
+    }
+
+    /**
+     * Refuses forceUpdateAll, which updates more modules than the limit, to every user but root.
+     *
+     * @throws DataFetchingException when the update is forced by another user than root
+     */
+    static void checkForceUpdateAll(boolean forceUpdateAll, JahiaUser user) {
+        if (forceUpdateAll && (user == null || !user.isRoot())) {
+            throw new DataFetchingException("Only the root user can force the update of more modules than the limit");
+        }
     }
 
     @GraphQLField

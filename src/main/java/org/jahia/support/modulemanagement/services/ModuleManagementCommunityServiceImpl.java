@@ -353,11 +353,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             return new UpdateModulesResult(Collections.emptySet(), null);
         }
 
-        if (!forceUpdateAll && (maxModulesToUpdate > 0 && updates.size() >= maxModulesToUpdate)) {
-            logger.warn("Found {} modules with updates, consider reviewing the list before proceeding", updates.size());
-            throw new DataFetchingException("Found " + updates.size() +
-                    " modules with updates, please refine filters or run in dryRun mode");
-        }
+        checkUpdateLimit(updates.size(), maxModulesToUpdate, forceUpdateAll);
 
         if (logger.isInfoEnabled()) {
             logger.info("Updating modules: {}", String.join(", ", updates));
@@ -389,6 +385,26 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         }
 
         return new UpdateModulesResult(updates, yamlScript, skipped, plan.dependencies.getUnchecked());
+    }
+
+    @Override
+    public int getMaxModulesToUpdate() {
+        return maxModulesToUpdate;
+    }
+
+    /**
+     * Refuses an update of more modules than the limit, unless it is forced.
+     *
+     * @param updates            the number of modules that the update would update
+     * @param maxModulesToUpdate the limit, 0 for no limit
+     * @throws DataFetchingException when the update is above the limit and not forced
+     */
+    void checkUpdateLimit(int updates, int maxModulesToUpdate, boolean forceUpdateAll) {
+        if (!forceUpdateAll && maxModulesToUpdate > 0 && updates > maxModulesToUpdate) {
+            logger.warn("Found {} modules with updates, more than the limit of {}", updates, maxModulesToUpdate);
+            throw new DataFetchingException("Found " + updates + " modules with updates, more than the limit of " +
+                    maxModulesToUpdate + " (maxModulesToUpdate): please refine the filters, or raise the limit");
+        }
     }
 
     /** The updates that go in the script, sorted, and the outcome of the dependency check of the batch. */

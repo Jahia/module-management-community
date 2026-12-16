@@ -82,6 +82,12 @@
     margin-left: auto;
 }
 
+/* The warning of the update limit keeps its height in the flex column of the table area. */
+.limitBanner {
+    flex: none;
+    margin: var(--moon-spacing-small) calc(var(--moon-spacing-small) + var(--moon-spacing-nano)) 0;
+}
+
 /* Row actions: the icon buttons show while the pointer is on the row or the focus is in it, and the ⋮ menu always shows. */
 .rowActions {
     display: flex;

@@ -323,6 +323,19 @@
     "updateAllErrorWithReason": "An error occurred while updating all modules: {{reason}}",
     "updateAllSuccess": "All modules have been updated successfully",
     "updateAllSuccessWithFilter": "Modules {{modules}} have been updated successfully",
+    "updateAllForce": "Force update all",
+    "updateAllLimit": {
+      "title": "Warning: {{count}} modules to update exceed the update limit of {{limit}}",
+      "message": "Update all refuses to update more than {{limit}} modules at once. Filter the modules and update them in smaller groups, or raise the limit: set maxModulesToUpdate in digital-factory-data/karaf/etc/org.jahia.support.modulemanagement.services.ModuleManagementCommunityService.cfg (0 means no limit).",
+      "rootMessage": "As root, you can also force the update of the {{count}} modules: in the ⋮ menu, choose Force update all.",
+      "refused": "Refused: {{count}} modules exceed the update limit of {{limit}}. See the warning above the table.",
+      "confirm": {
+        "title": "Force the update of {{count}} modules?",
+        "messageLive": "Live mode: {{count}} modules will be updated now on this server, above the update limit of {{limit}}.",
+        "messageDry": "Dry run: the update of {{count}} modules, above the update limit of {{limit}}, is simulated, and nothing changes on this server.",
+        "proceed": "Force update {{count}} modules"
+      }
+    },
     "updateSkipped": "{{count}} update(s) skipped, as a dependency would be unmet after the update: {{reasons}}",
     "updateUnchecked": "{{count}} update(s) applied without a full dependency check: {{reasons}}",
     "dryRun": {

@@ -147,6 +147,12 @@ The module provides a comprehensive GraphQL API under `admin.modulesManagement` 
 - **`lastUpdateTime(): String`**
   - Returns the timestamp when available updates were last checked
 
+- **`maxModulesToUpdate(): Int`**
+  - Returns the most modules that one `updateModules` call updates, the setting `maxModulesToUpdate`; 0 means no limit
+
+- **`canForceUpdateAll(): Boolean`**
+  - Returns true when the current user can pass `forceUpdateAll`: the root user only
+
 - **`clustered(): Boolean`**
   - Returns true if the Jahia instance is clustered (Karaf Cellar enabled)
 
@@ -172,7 +178,7 @@ The module provides a comprehensive GraphQL API under `admin.modulesManagement` 
   - `dryRun` (default: false) — previews changes without applying
   - `autostart` (default: false) — automatically starts bundles after update
   - `uninstallPrevious` (default: false) — written to the YAML as `uninstallPreviousVersion`; Jahia removes the previous version of each updated module whatever this flag says, even when the new version does not start
-  - `forceUpdateAll` (default: false) — forces update even if no new version available
+  - `forceUpdateAll` (default: false) — updates more modules than `maxModulesToUpdate`; only the root user can pass it, another user gets an error
   - `filters` — regex patterns to filter by module name
 
 **Per-Bundle Operations:**

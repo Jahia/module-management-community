@@ -35,15 +35,21 @@ const AVAILABLE_UPDATES_QUERY = gql`query AvailableUpdates {
     admin { modulesManagement { availableUpdates lastUpdateTime } }
 }`;
 
+// The limit of Update all, and whether the user, root only, can force an update above it
+const UPDATE_LIMIT_QUERY = gql`query UpdateLimit {
+    admin { modulesManagement { maxModulesToUpdate canForceUpdateAll } }
+}`;
+
 const UPDATE_MODULES_MUTATION = gql`mutation (
     $filter: [String], $dryRun: Boolean,
-    $autostart: Boolean, $uninstall: Boolean, $onStartup: Boolean
+    $autostart: Boolean, $uninstall: Boolean, $onStartup: Boolean, $force: Boolean
 ) {
     admin { modulesManagement {
         updateModules(
             jahiaOnly: true, filters: $filter,
             dryRun: $dryRun, autostart: $autostart,
-            uninstallPrevious: $uninstall, onStartup: $onStartup
+            uninstallPrevious: $uninstall, onStartup: $onStartup,
+            forceUpdateAll: $force
         ) { modules yamlScript skipped { module reason } unchecked { module reason } }
     }}
 }`;
@@ -109,6 +115,8 @@ const ModuleManagementCommunityApp = () => {
         notifyOnNetworkStatusChange: true
     });
 
+    const {data: limitData} = useQuery(UPDATE_LIMIT_QUERY);
+
     // ── Mutations ──────────────────────────────────────────────────────────────
 
     const [updateAll] = useMutation(UPDATE_MODULES_MUTATION);
@@ -151,6 +159,10 @@ const ModuleManagementCommunityApp = () => {
             });
     }, [modulesManagement, updates]);
 
+    const updateLimit = limitData?.admin?.modulesManagement?.maxModulesToUpdate ?? 0;
+    const isOverLimit = updateLimit > 0 && updates.length > updateLimit;
+    const limitTitle = isOverLimit ? t('label.updateAllLimit.title', {count: updates.length, limit: updateLimit}) : '';
+
     const states = useMemo(() => [...new Set(modules.map(m => m.state))].sort(), [modules]);
     // An empty store index, or a store that serves no status, gives every module none: the page then shows no support status.
     const supports = useMemo(() => {
@@ -186,6 +198,13 @@ const ModuleManagementCommunityApp = () => {
         notificationContext.notify(message, options);
         announce(message);
     }, [notificationContext, announce]);
+
+    // The warning stays on screen while the page is above the limit, and is read once, when it appears.
+    useEffect(() => {
+        if (limitTitle) {
+            announce(limitTitle);
+        }
+    }, [limitTitle, announce]);
 
     const totalCount = filteredModules.length;
     const isFiltered = !isDefaultFilters(filters);
@@ -266,7 +285,7 @@ const ModuleManagementCommunityApp = () => {
         }
     }, [refreshAllModules, refetchUpdates, refreshRows]);
 
-    const handleUpdateAll = useCallback(async filterArg => {
+    const handleUpdateAll = useCallback(async (filterArg, force = false) => {
         announce(t('label.status.updating'));
         try {
             let expandedFilter = [];
@@ -282,7 +301,8 @@ const ModuleManagementCommunityApp = () => {
                 variables: {
                     filter: expandedFilter,
                     dryRun: preferences.dryRun, autostart: preferences.autostart,
-                    uninstall: preferences.uninstallPrevious, onStartup: preferences.onStartup
+                    uninstall: preferences.uninstallPrevious, onStartup: preferences.onStartup,
+                    force
                 }
             });
 
@@ -437,6 +457,11 @@ const ModuleManagementCommunityApp = () => {
                                 isFiltered={isFiltered}
                                 isClustered={isClustered}
                                 hasUpdates={updates.length > 0}
+                                updateLimit={isOverLimit ? {
+                                    count: updates.length,
+                                    limit: updateLimit,
+                                    canForce: Boolean(limitData.admin.modulesManagement.canForceUpdateAll)
+                                } : undefined}
                                 lastUpdate={lastUpdate}
                                 preferences={preferences}
                                 onPreferencesChange={setPreferences}
@@ -448,6 +473,7 @@ const ModuleManagementCommunityApp = () => {
                                 onUpload={() => setIsUploadOpen(true)}
                                 onInstallFromStore={() => setIsInstallFromStoreOpen(true)}
                                 onUpdateAll={() => handleUpdateAll([])}
+                                onForceUpdateAll={() => handleUpdateAll([], true)}
                                 onExport={() => setIsExportOpen(true)}
                                 onGenerateScript={() => setIsGenerateScriptOpen(true)}
                                 onCleanupJcr={handleCleanupJcr}
@@ -461,6 +487,14 @@ const ModuleManagementCommunityApp = () => {
                 <section className={styles.tableArea} aria-labelledby={TABLE_HEADING_ID}>
                     <h2 id={TABLE_HEADING_ID} className={styles.srOnly}>{t('label.table.title')}</h2>
                     {updatesData && !error && <UpdateSummary modules={modules} lastUpdate={lastUpdate} onShowJump={showJump}/>}
+                    {isOverLimit && (
+                        <Banner variant="warning" title={limitTitle} className={styles.limitBanner} data-testid="update-limit-banner">
+                            <p>{t('label.updateAllLimit.message', {limit: updateLimit})}</p>
+                            {limitData.admin.modulesManagement.canForceUpdateAll && (
+                                <p>{t('label.updateAllLimit.rootMessage', {count: updates.length})}</p>
+                            )}
+                        </Banner>
+                    )}
                     <ModuleFilters filters={filters} states={states} supports={supports} hasUpdates={updates.length > 0} onChange={changeFilter}/>
                     {content}
                 </section>

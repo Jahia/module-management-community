@@ -5,6 +5,7 @@ import {Button, Close, CloudDownload, MoreVert, Reload, Upload} from '@jahia/moo
 import {ActionMenuItem, CheckMenuItem} from './menu/MenuItems';
 import {AccessibleMenu, MenuGroup} from './menu/AccessibleMenu';
 import {isNonDefault, UpdateOptionsPopover} from './UpdateOptionsPopover';
+import {ForceUpdateAllDialog} from './ForceUpdateAllDialog';
 import styles from './ModuleManagementCommunityApp.scss';
 import menuStyles from './menu/menus.scss';
 import {useMenuButton, useReturnFocus} from '../hooks/useMenuButton';
@@ -23,6 +24,7 @@ export const ModulesActionBar = ({
     isFiltered,
     isClustered,
     hasUpdates,
+    updateLimit,
     lastUpdate,
     preferences,
     onPreferencesChange,
@@ -31,6 +33,7 @@ export const ModulesActionBar = ({
     onUpload,
     onInstallFromStore,
     onUpdateAll,
+    onForceUpdateAll,
     onExport,
     onGenerateScript,
     onCleanupJcr,
@@ -40,6 +43,8 @@ export const ModulesActionBar = ({
     const menu = useMenuButton();
     const [isOptionsOpen, setIsOptionsOpen] = useState(false);
     const optionsFocus = useReturnFocus(menu.getButton);
+    const [isForceOpen, setIsForceOpen] = useState(false);
+    const forceFocus = useReturnFocus(menu.getButton);
     const lastUpdateId = useId();
 
     // Each menu action closes the menu, which gives focus back to the ⋮ button, before it runs.
@@ -59,6 +64,22 @@ export const ModulesActionBar = ({
         optionsFocus.restore();
     };
 
+    const openForce = () => {
+        forceFocus.remember();
+        setIsForceOpen(true);
+    };
+
+    const cancelForce = () => {
+        setIsForceOpen(false);
+        forceFocus.restore();
+    };
+
+    const confirmForce = () => {
+        setIsForceOpen(false);
+        forceFocus.restore();
+        onForceUpdateAll();
+    };
+
     // The button stays enabled while loading, so it keeps focus during a poll; a click then does nothing.
     const handleRefresh = () => {
         if (!isLoading) {
@@ -67,6 +88,9 @@ export const ModulesActionBar = ({
     };
 
     const updateMode = preferences.dryRun ? t('label.updateAllBadgeDry') : t('label.updateAllBadgeLive');
+    const modeDescription = preferences.dryRun ? t('label.updateAllDryRunTooltip') : t('label.updateAllLiveTooltip');
+    // Above the limit, the item stays in the menu, and says why it is refused
+    const limitRefusal = updateLimit && t('label.updateAllLimit.refused', {count: updateLimit.count, limit: updateLimit.limit});
     const lastUpdateText = lastUpdate ? t('label.lastUpdate', {date: lastUpdate, interpolation: {escapeValue: false}}) : undefined;
 
     return (
@@ -117,14 +141,22 @@ export const ModulesActionBar = ({
                             onClose={menu.close}
             >
                 <MenuGroup title={t('label.menu.section.updates')}>
-                    <ActionMenuItem isDescriptionHidden
+                    <ActionMenuItem isDescriptionHidden={!limitRefusal}
                                     label={`${t('label.updateAll')} (${updateMode})`}
-                                    description={preferences.dryRun ? t('label.updateAllDryRunTooltip') : t('label.updateAllLiveTooltip')}
-                                    title={preferences.dryRun ? t('label.updateAllDryRunTooltip') : t('label.updateAllLiveTooltip')}
-                                    isDisabled={!hasUpdates}
+                                    description={limitRefusal || modeDescription}
+                                    title={modeDescription}
+                                    isDisabled={!hasUpdates || Boolean(limitRefusal)}
                                     tabIndex={-1}
                                     data-testid="update-all-btn"
                                     onClick={fromMenu(onUpdateAll)}/>
+                    {updateLimit?.canForce && (
+                        <ActionMenuItem isDescriptionHidden
+                                        label={`${t('label.updateAllForce')} (${updateMode})`}
+                                        description={modeDescription}
+                                        tabIndex={-1}
+                                        data-testid="force-update-all-btn"
+                                        onClick={fromMenu(openForce)}/>
+                    )}
                     <ActionMenuItem label={isNonDefault(preferences) ? t('label.menu.updateOptionsModified') : t('label.menu.updateOptions')}
                                     tabIndex={-1}
                                     data-testid="update-options-btn"
@@ -166,6 +198,14 @@ export const ModulesActionBar = ({
                                   isOpen={isOptionsOpen}
                                   onPreferencesChange={onPreferencesChange}
                                   onClose={closeOptions}/>
+            {updateLimit?.canForce && (
+                <ForceUpdateAllDialog isOpen={isForceOpen}
+                                      count={updateLimit.count}
+                                      limit={updateLimit.limit}
+                                      isDryRun={preferences.dryRun}
+                                      onCancel={cancelForce}
+                                      onConfirm={confirmForce}/>
+            )}
         </>
     );
 };
@@ -175,6 +215,12 @@ ModulesActionBar.propTypes = {
     isFiltered: PropTypes.bool.isRequired,
     isClustered: PropTypes.bool.isRequired,
     hasUpdates: PropTypes.bool.isRequired,
+    // Set when more modules have an update than Update all accepts
+    updateLimit: PropTypes.shape({
+        count: PropTypes.number.isRequired,
+        limit: PropTypes.number.isRequired,
+        canForce: PropTypes.bool.isRequired
+    }),
     lastUpdate: PropTypes.string,
     preferences: PropTypes.object.isRequired,
     onPreferencesChange: PropTypes.func.isRequired,
@@ -183,6 +229,7 @@ ModulesActionBar.propTypes = {
     onUpload: PropTypes.func.isRequired,
     onInstallFromStore: PropTypes.func.isRequired,
     onUpdateAll: PropTypes.func.isRequired,
+    onForceUpdateAll: PropTypes.func.isRequired,
     onExport: PropTypes.func.isRequired,
     onGenerateScript: PropTypes.func.isRequired,
     onCleanupJcr: PropTypes.func.isRequired,
