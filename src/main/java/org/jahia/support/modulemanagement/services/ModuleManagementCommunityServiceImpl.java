@@ -687,7 +687,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                 return false;
             }
             Version latestStore = vs.parseVersion(latestVersionStr);
-            if (latestStore.compareTo(installed) <= 0) {
+            if (latestStore.compareTo(highestInstalledVersion(symbolicName, installed, vs)) <= 0) {
                 return false;
             }
             String key = symbolicName + "/" + bundle.getVersion() + " : " + latestVersionStr;
@@ -702,6 +702,28 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             logger.debug("Cannot parse installed version for {}: {}", symbolicName, e.getMessage());
             return false;
         }
+    }
+
+    /**
+     * Returns the highest version of {@code symbolicName} among the installed bundles, whatever their state, and
+     * {@code active}: no update is proposed below a version installed next to the active one.
+     */
+    private Version highestInstalledVersion(String symbolicName, Version active, VersionScheme vs) {
+        Version highest = active;
+        for (Bundle other : bundleContext.getBundles()) {
+            if (other.getState() == Bundle.UNINSTALLED || !symbolicName.equals(other.getSymbolicName())) {
+                continue;
+            }
+            try {
+                Version version = vs.parseVersion(other.getVersion().toString());
+                if (version.compareTo(highest) > 0) {
+                    highest = version;
+                }
+            } catch (InvalidVersionSpecificationException e) {
+                logger.debug("Cannot parse installed version {} of {}", other.getVersion(), symbolicName);
+            }
+        }
+        return highest;
     }
 
     /**
