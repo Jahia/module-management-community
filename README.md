@@ -141,8 +141,9 @@ The module provides a comprehensive GraphQL API under `admin.modulesManagement` 
 - **`storeStatuses(): [String]`**
   - Returns `symbolicName:status` pairs for the installed bundles that the store lists with a support status, such as `jcontent:supported`
 
-- **`availableUpdates(filters: [String]): [String]`**
+- **`availableUpdates(filters: [String], force: Boolean = false): [String]`**
   - Returns modules that have updates available; optional regex filters to narrow scope
+  - The server keeps the result of a check for two hours. With `force: true`, it reads the store index again and checks now, as the Refresh button of the page does
 
 - **`lastUpdateTime(): String`**
   - Returns the timestamp when available updates were last checked

@@ -74,6 +74,7 @@ export const ModulesActionBar = ({
             <Button variant="ghost"
                     icon={<Reload/>}
                     label={t('label.refresh')}
+                    aria-label={t('label.refreshNow')}
                     title={lastUpdateText}
                     aria-describedby={lastUpdateText ? lastUpdateId : undefined}
                     aria-busy={isLoading || undefined}

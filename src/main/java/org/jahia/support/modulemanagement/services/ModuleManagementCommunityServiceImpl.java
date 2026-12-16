@@ -503,7 +503,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
      *
      * @param jahiaOnly   If true, only Jahia modules (module / system / templatesSet) are checked.
      * @param filters     Optional regex patterns to restrict which modules are checked.
-     * @param forceUpdate When true, bypass the 2-hour result cache.
+     * @param forceUpdate When true, bypass the 2-hour result cache and read the store index again.
      * @return Set of update keys in the form {@code symbolicName/currentVersion : latestVersion}.
      */
     @Override
@@ -528,6 +528,10 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             return Collections.emptySet();
         }
 
+        // A forced check reads the store index again, so it sees a version that the store published since the last read.
+        if (forceUpdate) {
+            refreshStoreIndex();
+        }
         Map<String, String> published = checkUpdates(jahiaOnly);
         return keepJahiaModules(selectUpdates(published, filters, patterns), jahiaOnly);
     }

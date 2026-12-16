@@ -32,7 +32,22 @@ public class CheckUpdatesTest {
     private static class TestServer extends ModuleManagementCommunityServiceImpl {
         String refusal;
         int mavenChecks;
+        int storeIndexReads;
+        int checks;
         boolean mavenAvailable = true;
+
+        // The store index of the module stands for the one of the store, with no network call.
+        @Override
+        public void refreshStoreIndex() {
+            storeIndexReads++;
+            loadBundledStoreIndex();
+        }
+
+        @Override
+        Map<String, String> checkUpdates(boolean jahiaOnly) {
+            checks++;
+            return super.checkUpdates(jahiaOnly);
+        }
 
         @Override
         String refusalToCheck() {
@@ -152,6 +167,38 @@ public class CheckUpdatesTest {
         Set<String> updates = service.listAvailableUpdates(false, null, false);
         assertEquals(2, service.mavenChecks);
         assertTrue(updates.contains(PLAIN_BUNDLE_UPDATE));
+    }
+
+    @Test
+    public void aCallThatIsNotForcedTakesTheCheckOfTheLastTwoHours() throws Exception {
+        service.loadBundledStoreIndex();
+        service.listAvailableUpdates(true, null, false);
+        Instant checkedAt = service.getLastUpdateTime();
+
+        service.listAvailableUpdates(true, null, false);
+        assertEquals(1, service.checks);
+        assertEquals(0, service.storeIndexReads);
+        assertEquals(checkedAt, service.getLastUpdateTime());
+    }
+
+    @Test
+    public void aForcedCallReadsTheStoreIndexAgainAndChecksDespiteTheCache() throws Exception {
+        service.loadBundledStoreIndex();
+        service.listAvailableUpdates(true, null, false);
+        Instant checkedAt = service.getLastUpdateTime();
+
+        service.listAvailableUpdates(true, null, true);
+        assertEquals(2, service.checks);
+        assertEquals(1, service.storeIndexReads);
+        assertFalse(service.getLastUpdateTime().isBefore(checkedAt));
+    }
+
+    @Test
+    public void aForcedCallOnAServerThatChecksNothingReadsNoStoreIndex() throws Exception {
+        service.refusal = "read-only mode";
+        assertTrue(service.listAvailableUpdates(true, null, true).isEmpty());
+        assertEquals(0, service.storeIndexReads);
+        assertEquals(0, service.checks);
     }
 
     @SuppressWarnings("unchecked")

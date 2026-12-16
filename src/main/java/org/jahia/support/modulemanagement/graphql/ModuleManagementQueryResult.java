@@ -27,8 +27,10 @@ public class ModuleManagementQueryResult {
     @GraphQLField
     @GraphQLName("availableUpdates")
     @GraphQLDescription("Return a list of modules that have updates available")
-    public Set<String> getAvailableUpdates(@GraphQLName("filters") List<String> filters) throws IOException {
-        return getModuleManagementCommunityService().listAvailableUpdates(true, filters, false);
+    public Set<String> getAvailableUpdates(@GraphQLName("filters") List<String> filters,
+                                           @GraphQLName("force") @GraphQLDescription("Read the store index again and check now, instead of the result of the last two hours")
+                                           @GraphQLDefaultValue(GqlUtils.SupplierFalse.class) boolean force) throws IOException {
+        return getModuleManagementCommunityService().listAvailableUpdates(true, filters, force);
     }
 
     private ModuleManagementCommunityService getModuleManagementCommunityService() {

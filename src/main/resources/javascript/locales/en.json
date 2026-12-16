@@ -165,6 +165,8 @@
       "loadingModules": "An error occurred while loading the modules"
     },
     "fetchUpdates": "Fetching updates",
+    "fetchUpdatesDone": "Updates checked with the store: {{count}} available",
+    "fetchUpdatesError": "The updates could not be checked with the store",
     "help": "Help",
     "menu": {
       "more": "More actions",
@@ -222,6 +224,7 @@
       "lastPage": "Last page"
     },
     "refresh": "Refresh",
+    "refreshNow": "Refresh: check the store for updates now",
     "refreshBundle": "Refresh bundle",
     "sam": {
       "errorStatus": "An error occurred while loading the server status",

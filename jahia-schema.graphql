@@ -4040,7 +4040,11 @@ type ModuleManagementMutationResult {
 
 type ModuleManagementQueryResult {
     "Return a list of modules that have updates available"
-    availableUpdates(filters: [String]): [String]
+    availableUpdates(
+        filters: [String],
+        "Read the store index again and check now, instead of the result of the last two hours"
+        force: Boolean = false
+    ): [String]
     "Return different information about a bundle"
     bundle(name: String, version: String): GqlBundle
     "Return true if the Jahia instance is clustered"

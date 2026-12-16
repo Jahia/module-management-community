@@ -31,8 +31,8 @@ const INSTALLED_MODULES_QUERY = gql`query InstalledModules {
     admin { modulesManagement { installedModules installedBundleTypes storeStatuses clustered } }
 }`;
 
-const AVAILABLE_UPDATES_QUERY = gql`query AvailableUpdates {
-    admin { modulesManagement { availableUpdates lastUpdateTime } }
+const AVAILABLE_UPDATES_QUERY = gql`query AvailableUpdates($force: Boolean) {
+    admin { modulesManagement { availableUpdates(force: $force) lastUpdateTime } }
 }`;
 
 const UPDATE_MODULES_MUTATION = gql`mutation (
@@ -91,6 +91,7 @@ const ModuleManagementCommunityApp = () => {
     const [isGenerateScriptOpen, setIsGenerateScriptOpen] = useState(false);
     const [isInstallFromStoreOpen, setIsInstallFromStoreOpen] = useState(false);
     const [dryRunResult, setDryRunResult] = useState(null);
+    const [isCheckingUpdates, setIsCheckingUpdates] = useState(false);
 
     // ── Queries ────────────────────────────────────────────────────────────────
 
@@ -105,6 +106,7 @@ const ModuleManagementCommunityApp = () => {
     });
 
     const {data: updatesData, error: updatesError, loading: updatesLoading, refetch: refetchUpdates} = useQuery(AVAILABLE_UPDATES_QUERY, {
+        variables: {force: false},
         fetchPolicy: 'cache-and-network',
         notifyOnNetworkStatusChange: true
     });
@@ -257,6 +259,28 @@ const ModuleManagementCommunityApp = () => {
     // Every row reads its bundle from the cache, so a refresh asks Apollo to reload the rows on screen too.
     const refreshRows = useCallback(() => client.refetchQueries({include: [BUNDLE_ROW_QUERY]}), [client]);
 
+    // The server keeps the result of a forced check, so the page's own query reads it next, and the table keeps its rows.
+    const checkUpdatesNow = useCallback(async () => {
+        await client.query({query: AVAILABLE_UPDATES_QUERY, variables: {force: true}, fetchPolicy: 'no-cache'});
+        const {data} = await refetchUpdates();
+        return data;
+    }, [client, refetchUpdates]);
+
+    // Refresh asks the server to read the store again, instead of its check of the last two hours.
+    const handleRefresh = async () => {
+        notify(t('label.fetchUpdates'), ['closeButton', 'closeAfter5s']);
+        setIsCheckingUpdates(true);
+        try {
+            const [, data] = await Promise.all([refreshAllModules(), checkUpdatesNow(), refreshRows()]);
+            announce(t('label.fetchUpdatesDone', {count: data?.admin?.modulesManagement?.availableUpdates?.length ?? 0}));
+        } catch (e) {
+            console.error('Error checking the updates:', e);
+            notify(t('label.fetchUpdatesError'), ['closeButton', 'closeAfter5s']);
+        } finally {
+            setIsCheckingUpdates(false);
+        }
+    };
+
     const refreshAll = useCallback(async () => {
         try {
             await Promise.all([refreshAllModules(), refetchUpdates(), refreshRows()]);
@@ -366,7 +390,7 @@ const ModuleManagementCommunityApp = () => {
     // ── Render ─────────────────────────────────────────────────────────────────
 
     const error = installedError || updatesError;
-    const isLoading = installedLoading || updatesLoading;
+    const isLoading = installedLoading || updatesLoading || isCheckingUpdates;
 
     let content;
     if (error) {
@@ -440,10 +464,7 @@ const ModuleManagementCommunityApp = () => {
                                 lastUpdate={lastUpdate}
                                 preferences={preferences}
                                 onPreferencesChange={setPreferences}
-                                onRefresh={() => {
-                                    notify(t('label.fetchUpdates'), ['closeButton', 'closeAfter5s']);
-                                    refreshAll();
-                                }}
+                                onRefresh={handleRefresh}
                                 onClearFilters={clearFilters}
                                 onUpload={() => setIsUploadOpen(true)}
                                 onInstallFromStore={() => setIsInstallFromStoreOpen(true)}

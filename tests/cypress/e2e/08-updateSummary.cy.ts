@@ -228,3 +228,77 @@ describe('Module Management Community — update summary', () => {
         cy.get('[data-testid="update-summary"]').should('not.exist');
     });
 });
+
+/**
+ * End-to-end tests for the toolbar of the updates: Refresh checks the store now, the time of the last check shows
+ * next to it, Update all is a button of the toolbar, and "Show updates only" outlives a reload.
+ */
+describe('Module Management Community — updates toolbar', () => {
+    const adminPath = '/jahia/administration/module-management-community';
+    const root = '#module-management-community-root';
+
+    /** The Apollo client of Jahia batches its operations, so a request body can be an array of them. */
+    const operationsOf = (body: unknown) => (Array.isArray(body) ? body : [body]);
+
+    const visitPage = () => {
+        cy.login();
+        cy.visit(adminPath);
+        cy.get(root, {timeout: 10000}).should('be.visible');
+    };
+
+    it('Refresh asks the server to check now, and keeps the table while it checks', () => {
+        const checks: {force: unknown, lastUpdateTime: string}[] = [];
+        cy.intercept('POST', '**/modules/graphql', req => {
+            const index = operationsOf(req.body).findIndex(operation => operation?.operationName === 'AvailableUpdates');
+            if (index >= 0) {
+                const force = operationsOf(req.body)[index].variables?.force;
+                req.alias = force ? 'ForcedCheck' : 'AvailableUpdatesResult';
+                req.continue(res => {
+                    const result = operationsOf(res.body)[index];
+                    checks.push({force, lastUpdateTime: result?.data?.admin?.modulesManagement?.lastUpdateTime});
+                    // The table stays on screen while the server checks
+                    res.setDelay(force ? 1500 : 0);
+                });
+            }
+        });
+        visitPage();
+        cy.wait('@AvailableUpdatesResult');
+        cy.get('[data-testid="modules-table"] tbody tr', {timeout: 15000}).should('have.length.greaterThan', 0);
+        // Refresh does nothing while the page loads
+        cy.get('[data-testid="refresh-btn"]', {timeout: 15000}).should('not.have.attr', 'aria-busy');
+
+        cy.get('[data-testid="refresh-btn"]').click();
+        cy.get('[data-testid="refresh-btn"]').should('have.attr', 'aria-busy', 'true');
+        cy.get('[data-testid="modules-table"] tbody tr').should('have.length.greaterThan', 0);
+        cy.wait('@ForcedCheck', {timeout: 30000});
+        cy.get('[data-testid="refresh-btn"]').should('not.have.attr', 'aria-busy');
+        cy.then(() => {
+            const [first, forced] = [checks[0], checks.find(check => check.force === true)];
+            expect(forced, 'a check with force: true').to.exist;
+            expect(first.force, 'the page load keeps the cache').to.equal(false);
+            expect(forced.lastUpdateTime, 'the time of the forced check').to.be.a('string');
+            expect(Date.parse(forced.lastUpdateTime), 'the server checked again').to.be.greaterThan(Date.parse(first.lastUpdateTime ?? '1970-01-01T00:00:00Z'));
+        });
+        cy.get('[data-testid="modules-count-status"]').should('exist');
+    });
+
+    it('the availableUpdates field takes force, and a forced check moves the time of the last check forward', () => {
+        const query = (force: boolean) => cy.request({
+            method: 'POST',
+            url: '/modules/graphql',
+            auth: {user: 'root', pass: Cypress.env('SUPER_USER_PASSWORD')},
+            headers: {Origin: new URL(Cypress.config('baseUrl')).origin},
+            body: {query: `{ admin { modulesManagement { availableUpdates(force: ${force}) lastUpdateTime } } }`},
+            log: false
+        }).then(response => {
+            expect(response.body.errors, 'GraphQL errors').to.be.undefined;
+            return response.body.data.admin.modulesManagement.lastUpdateTime as string;
+        });
+        query(false).then(cached => {
+            query(false).should('equal', cached);
+            // The time has a resolution of a millisecond or finer
+            cy.wait(5);
+            query(true).then(forced => expect(Date.parse(forced)).to.be.greaterThan(Date.parse(cached)));
+        });
+    });
+});
