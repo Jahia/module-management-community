@@ -15,9 +15,13 @@ export const ForceUpdateAllDialog = ({isOpen, count, limit, isDryRun, onCancel, 
     const footerRef = useRef(null);
 
     useEffect(() => {
-        if (isOpen) {
-            focusFooterAction(footerRef, 'cancel');
+        if (!isOpen) {
+            return undefined;
         }
+
+        // The focus manager of the Modal focuses its first button in a frame of its own: Cancel takes the focus a frame later
+        const frame = requestAnimationFrame(() => focusFooterAction(footerRef, 'cancel'));
+        return () => cancelAnimationFrame(frame);
     }, [isOpen]);
 
     return (

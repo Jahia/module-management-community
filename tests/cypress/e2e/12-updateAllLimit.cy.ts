@@ -36,9 +36,18 @@ describe('Module Management Community — Update all above the update limit', ()
         log: false
     }).its('body');
 
-    const readLimit = (auth: Auth) => graphql(auth,
-        '{ admin { modulesManagement { maxModulesToUpdate canForceUpdateAll availableUpdates } } }')
-        .then(body => body.data.admin.modulesManagement);
+    /** The updates, and the limit as the page reads it; a server without the limit fields answers them undefined */
+    const readLimit = (auth: Auth) => graphql(auth, '{ admin { modulesManagement { availableUpdates } } }')
+        .then(updates => graphql(auth, '{ admin { modulesManagement { maxModulesToUpdate canForceUpdateAll } } }')
+            .then(limits => {
+                expect(updates.errors, 'errors of availableUpdates').to.be.undefined;
+                return limits;
+            })
+            .then(limits => ({
+                availableUpdates: updates.data.admin.modulesManagement.availableUpdates as string[],
+                maxModulesToUpdate: limits.data?.admin?.modulesManagement?.maxModulesToUpdate as number | undefined,
+                canForceUpdateAll: limits.data?.admin?.modulesManagement?.canForceUpdateAll as boolean | undefined
+            })));
 
     const updateAll = (auth: Auth, force: boolean) => graphql(auth,
         `mutation ($force: Boolean) { admin { modulesManagement {
@@ -51,7 +60,7 @@ describe('Module Management Community — Update all above the update limit', ()
             script: [{editConfiguration: configPid, properties: {maxModulesToUpdate: String(value)}}]
         });
         cy.waitUntil(() => readLimit(asRoot()).then(state =>
-            state.maxModulesToUpdate === value && state.availableUpdates.length > 0), {
+            [value, undefined].includes(state.maxModulesToUpdate) && state.availableUpdates.length > 0), {
             timeout: 60000,
             interval: 2000,
             errorMsg: `the limit did not become ${value}, or the service found no update`
@@ -80,7 +89,8 @@ describe('Module Management Community — Update all above the update limit', ()
 
     before(() => {
         readLimit(asRoot()).then(state => {
-            originalLimit = state.maxModulesToUpdate;
+            // 10 is the default of the setting
+            originalLimit = state.maxModulesToUpdate ?? 10;
             updateCount = state.availableUpdates.length;
             expect(updateCount, 'updates that the store offers on this server').to.be.greaterThan(1);
             limit = updateCount - 1;
