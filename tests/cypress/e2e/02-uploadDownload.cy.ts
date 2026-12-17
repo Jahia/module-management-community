@@ -10,8 +10,8 @@
  * Section 12 deploys two versions of one small sample Jahia module, built in the browser by
  * support/snapshotArchive.ts, through the Upload dialog.
  */
-import {sampleBundle} from '../support/snapshotArchive';
-import {deployFromUploadDialog} from '../support/moduleUpload';
+import {buildArchive, sampleBundle} from '../support/snapshotArchive';
+import {deployFromUploadDialog, forceRetryFromUploadDialog} from '../support/moduleUpload';
 import {BUNDLE_ACTIVE, manifestHeader, waitForInstalledVersions, waitForManifestHeader} from '../support/installedModules';
 
 describe('Upload / Download module functionality', () => {
@@ -306,6 +306,51 @@ describe('Upload / Download module functionality', () => {
             });
             // The bundle now holds the second build, and runs
             waitForManifestHeader(REUPLOAD_MODULE, REUPLOAD_VERSION, BUILD_HEADER, 'second');
+            waitForInstalledVersions(REUPLOAD_MODULE, [`${REUPLOAD_VERSION}:${BUNDLE_ACTIVE}`]);
+        });
+
+        /** Uploads a build that is skipped, then presses "Force update and retry" in the result */
+        const skipThenForceRetry = (fileName: string, contents: Buffer, deployedMessage: string) => {
+            visitPage();
+            openUploadDialog();
+            deployFromUploadDialog(fileName, contents).then(answer => {
+                expect(answer.skipped).to.equal(true);
+            });
+            cy.get('[data-testid="upload-module-dialog"]').within(() => {
+                cy.get('[role="status"]').should('have.attr', 'data-status', 'skipped');
+                cy.contains('button', 'Force update and retry').should('be.visible')
+                    .and('have.attr', 'data-testid', 'upload-force-retry')
+                    .and('not.have.attr', 'disabled');
+                cy.get('[role="status"]').should('contain.text', 'use Force update and retry');
+            });
+            forceRetryFromUploadDialog().then(answer => {
+                expect(answer.status).to.equal(200);
+                expect(answer.skipped).to.equal(false);
+                expect(answer.message).to.equal(deployedMessage);
+            });
+            // The result is announced in the status region, and focus moves to its Close button
+            cy.get('[data-testid="upload-module-dialog"]').within(() => {
+                cy.get('[role="status"]').should('have.attr', 'data-status', 'success')
+                    .and('contain.text', deployedMessage);
+                cy.get('[data-testid="upload-force-retry"]').should('not.exist');
+                cy.get('[data-focus="close"]').should('have.focus').click();
+            });
+        };
+
+        it('offers Force update and retry after a skipped jar upload, and reinstalls the same file with it', () => {
+            skipThenForceRetry(FILE_NAME, build('third'), `Module ${FILE_NAME} deployed successfully`);
+            waitForManifestHeader(REUPLOAD_MODULE, REUPLOAD_VERSION, BUILD_HEADER, 'third');
+            waitForInstalledVersions(REUPLOAD_MODULE, [`${REUPLOAD_VERSION}:${BUNDLE_ACTIVE}`]);
+        });
+
+        it('offers Force update and retry after a skipped archive import, and reimports the same archive with it', () => {
+            const archiveName = 'upload-again-snapshot.zip';
+            const archive = buildArchive([
+                {name: `bundles/${FILE_NAME}`, data: build('fourth')},
+                {name: 'provisioning.yaml', data: ['- installBundle:', `  - url: '\${archiveRoot}/bundles/${FILE_NAME}'`, '  autoStart: true', ''].join('\n')}
+            ]);
+            skipThenForceRetry(archiveName, archive, `Archive '${archiveName}' imported successfully (1 bundle(s) deployed, 0 already installed)`);
+            waitForManifestHeader(REUPLOAD_MODULE, REUPLOAD_VERSION, BUILD_HEADER, 'fourth');
             waitForInstalledVersions(REUPLOAD_MODULE, [`${REUPLOAD_VERSION}:${BUNDLE_ACTIVE}`]);
         });
     });

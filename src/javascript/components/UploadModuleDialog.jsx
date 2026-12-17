@@ -90,6 +90,44 @@ const getStatusRowClass = ({isUploading, isSuccess, isSkipped}) => {
 
 const getDeployKey = (config, forceUpdate) => (forceUpdate && config.forceDeployKey ? config.forceDeployKey : config.deployKey);
 
+// After a forced upload, the skipped message does not point to the force retry
+const getSkippedKey = (config, forceUpdate) => (forceUpdate || !config.forceDeployKey ? 'label.upload.skippedForced' : 'label.upload.skipped');
+
+// The force flag is kept until the result is closed: a skipped forced upload offers no retry
+const canRetryWithForce = ({isSkipped, forceUpdate, config}) => isSkipped && !forceUpdate && Boolean(config.forceDeployKey);
+
+// Footer of the result screen; the footer lays its children out right to left, so Close stays the primary action
+const ResultActions = ({hasForceRetry, onClose, onForceRetry}) => {
+    const {t} = useTranslation('module-management-community');
+    return (
+        <>
+            <Button
+                variant="default"
+                size="big"
+                label={t('label.close')}
+                data-focus="close"
+                onClick={onClose}
+            />
+            {hasForceRetry && (
+                <Button
+                    variant="outlined"
+                    size="big"
+                    label={t('label.upload.dialog.forceRetry')}
+                    data-focus="force-retry"
+                    data-testid="upload-force-retry"
+                    onClick={onForceRetry}
+                />
+            )}
+        </>
+    );
+};
+
+ResultActions.propTypes = {
+    hasForceRetry: PropTypes.bool.isRequired,
+    onClose: PropTypes.func.isRequired,
+    onForceRetry: PropTypes.func.isRequired
+};
+
 // Reinstalls a version that is already installed, as the force update of a provisioning script does
 const ForceUpdateOption = ({isChecked, isDisabled, onChange}) => {
     const {t} = useTranslation('module-management-community');
@@ -253,7 +291,7 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
         selectFile(file);
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const handleUpload = async () => {
+    const handleUpload = async (force = forceUpdate) => {
         if (!selectedFile) {
             return;
         }
@@ -266,7 +304,7 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
         const formData = new FormData();
         const fieldName = isZipMode ? 'archive' : 'file';
         // The server reads the force field before the file
-        if (forceUpdate) {
+        if (force) {
             formData.append('force', 'true');
         }
 
@@ -293,7 +331,7 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
 
             if (json.skipped === true) {
                 setStatus('skipped');
-                setStatusMessage(t('label.upload.skipped', {message: json.message || '', interpolation: {escapeValue: false}}));
+                setStatusMessage(t(getSkippedKey(config, force), {message: json.message || '', interpolation: {escapeValue: false}}));
                 return;
             }
 
@@ -311,6 +349,17 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
     // The result screen of an upload, deployed or skipped
     const isDone = isSuccess || isSkipped;
     const showForce = !isDone && Boolean(config.forceDeployKey);
+    const canForceRetry = canRetryWithForce({isSkipped, forceUpdate, config});
+
+    // Sends the same file again with force; the button unmounts and focus follows the upload status
+    const handleForceRetry = () => {
+        if (!canForceRetry) {
+            return;
+        }
+
+        setForceUpdate(true);
+        handleUpload(true);
+    };
 
     const dropzoneLabel = t(config.dropzoneKey);
     const deployLabel = t(getDeployKey(config, forceUpdate));
@@ -465,13 +514,7 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
                 {/* The footer lays its children out right to left: the primary action comes first */}
                 <ModalFooter ref={footerRef}>
                     {isDone ? (
-                        <Button
-                            variant="default"
-                            size="big"
-                            label={t('label.close')}
-                            data-focus="close"
-                            onClick={handleSuccessClose}
-                        />
+                        <ResultActions hasForceRetry={canForceRetry} onClose={handleSuccessClose} onForceRetry={handleForceRetry}/>
                     ) : (
                         <>
                             <Button
@@ -487,7 +530,7 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
                                 label={deployLabel}
                                 isDisabled={!selectedFile || isUploading}
                                 data-focus="deploy"
-                                onClick={handleUpload}
+                                onClick={() => handleUpload()}
                             />
                         </>
                     )}
