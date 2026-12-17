@@ -326,6 +326,8 @@
     "uninstallBundleError": "An error occurred while uninstalling the bundle",
     "uninstallBundleSuccess": "Bundle uninstalled successfully",
     "updateAll": "Update all",
+    "updateAllBadgeDry": "DRY",
+    "updateAllBadgeLive": "LIVE",
     "updateAllDryRun": "Update all (dry run)",
     "updateAllLive": "Update all now",
     "updateAllDryRunTooltip": "Dry run: simulates the update and shows the provisioning script — no changes will be applied.",
