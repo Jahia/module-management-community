@@ -151,7 +151,7 @@ The module provides a comprehensive GraphQL API under `admin.modulesManagement` 
   - Returns the most modules that one `updateModules` call updates, the setting `maxModulesToUpdate`; 0 means no limit
 
 - **`canForceUpdateAll(): Boolean`**
-  - Returns true when the current user can pass `forceUpdateAll`: the root user only
+  - Returns true when the current user can pass `forceUpdateAll`: a super administrator, that is root or a member of the server group `administrators`
 
 - **`clustered(): Boolean`**
   - Returns true if the Jahia instance is clustered (Karaf Cellar enabled)
@@ -178,7 +178,7 @@ The module provides a comprehensive GraphQL API under `admin.modulesManagement` 
   - `dryRun` (default: false) — previews changes without applying; above `maxModulesToUpdate`, a dry run still runs, for every user, and returns `limitWarning`: the real run will be refused unless the limit is raised or the update is forced
   - `autostart` (default: false) — automatically starts bundles after update
   - `uninstallPrevious` (default: false) — written to the YAML as `uninstallPreviousVersion`; Jahia removes the previous version of each updated module whatever this flag says, even when the new version does not start
-  - `forceUpdateAll` (default: false) — updates more modules than `maxModulesToUpdate`; only the root user can pass it, another user gets an error
+  - `forceUpdateAll` (default: false) — updates more modules than `maxModulesToUpdate`; only a super administrator (root, or a member of the server group `administrators`) can pass it, another user gets an error. The Karaf command `jahia:module-community-update --force` follows the same rule for the user logged in through SSH, and refuses `--force` in a shell that does not give its user, such as a provisioning `karafCommand`
   - `filters` — regex patterns to filter by module name
   - Returns `limitWarning` (String) — set when a dry run found more modules to update than `maxModulesToUpdate`
 

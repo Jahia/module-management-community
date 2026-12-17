@@ -35,7 +35,7 @@ const AVAILABLE_UPDATES_QUERY = gql`query AvailableUpdates {
     admin { modulesManagement { availableUpdates lastUpdateTime } }
 }`;
 
-// The limit of Update all, and whether the user, root only, can force an update above it
+// The limit of Update all, and whether the user, a super administrator only, can force an update above it
 const UPDATE_LIMIT_QUERY = gql`query UpdateLimit {
     admin { modulesManagement { maxModulesToUpdate canForceUpdateAll } }
 }`;

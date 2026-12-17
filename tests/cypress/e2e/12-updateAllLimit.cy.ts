@@ -1,7 +1,8 @@
 /**
  * Update all above the update limit, the setting maxModulesToUpdate:
  *
- *  - The server refuses a real update of more modules than the limit, and only root can force it.
+ *  - The server refuses a real update of more modules than the limit, and only a super administrator can force it:
+ *    root, or a member of the server group administrators, and not an administrator through a role only.
  *  - A dry run above the limit runs for every administrator, and warns that the real run will be refused.
  *  - The page warns that the limit is too low and names the setting, with a text that stays on screen.
  *  - Update all is refused and says why, and root gets "Force update all" behind a confirmation.
@@ -10,17 +11,19 @@
  * configuration of the service, and restores it at the end. A forced update runs as a dry run only: the live run
  * is answered by a stub, so no module changes. A real run is sent only where the limit refuses it.
  */
-import {createUser, deleteUser, grantRoles} from '@jahia/cypress';
+import {addUserToGroup, createUser, deleteUser, grantRoles} from '@jahia/cypress';
 
 describe('Module Management Community — Update all above the update limit', () => {
     const adminPath = '/jahia/administration/module-management-community';
     const root = '#module-management-community-root';
     const configPid = 'org.jahia.support.modulemanagement.services.ModuleManagementCommunityService';
+    const serverAdmin = {username: 'mmc-limit-server-admin', password: 'Mmc-limit-server-admin1!'};
     const admin = {username: 'mmc-limit-admin', password: 'Mmc-limit-admin-1'};
 
     type Auth = {user: string, pass: string};
     const asRoot = (): Auth => ({user: 'root', pass: Cypress.env('SUPER_USER_PASSWORD')});
     const asAdmin = (): Auth => ({user: admin.username, pass: admin.password});
+    const asServerAdmin = (): Auth => ({user: serverAdmin.username, pass: serverAdmin.password});
 
     let originalLimit: number;
     let updateCount: number;
@@ -106,10 +109,13 @@ describe('Module Management Community — Update all above the update limit', ()
         });
         createUser(admin.username, admin.password);
         grantRoles('/', ['server-administrator'], admin.username, 'USER');
+        createUser(serverAdmin.username, serverAdmin.password);
+        addUserToGroup(serverAdmin.username, 'administrators');
     });
 
     after(() => {
         deleteUser(admin.username);
+        deleteUser(serverAdmin.username);
         cy.then(() => setLimit(originalLimit));
     });
 
@@ -139,6 +145,16 @@ describe('Module Management Community — Update all above the update limit', ()
             });
         });
 
+        it('lets a member of the server group administrators force the update, as a super administrator', () => {
+            readLimit(asServerAdmin()).then(state => {
+                expect(state.canForceUpdateAll).to.equal(true);
+            });
+            updateAll(asServerAdmin(), true).then(body => {
+                expect(body.errors, 'GraphQL errors').to.be.undefined;
+                expect(body.data.admin.modulesManagement.updateModules.modules.length).to.be.greaterThan(0);
+            });
+        });
+
         it('refuses the force to an administrator who is not root', () => {
             readLimit(asAdmin()).then(state => {
                 expect(state.maxModulesToUpdate, 'the administrator reads the limit').to.equal(limit);
@@ -149,7 +165,7 @@ describe('Module Management Community — Update all above the update limit', ()
                 expect(body.errors?.[0]?.message).to.contain('more than the limit');
             });
             updateAll(asAdmin(), true).then(body => {
-                expect(body.errors?.[0]?.message).to.equal('Only the root user can force the update of more modules than the limit');
+                expect(body.errors?.[0]?.message).to.equal('Only a super administrator (root, or a member of the server group administrators) can force the update of more modules than the limit');
                 expect(body.data?.admin?.modulesManagement?.updateModules ?? null).to.equal(null);
             });
         });
@@ -163,7 +179,7 @@ describe('Module Management Community — Update all above the update limit', ()
                 .and('contain.text', `Warning: ${updateCount} modules to update exceed the update limit of ${limit}`)
                 .and('contain.text', 'maxModulesToUpdate')
                 .and('contain.text', 'org.jahia.support.modulemanagement.services.ModuleManagementCommunityService.cfg')
-                .and('contain.text', 'As root, you can also force the update');
+                .and('contain.text', 'As a super administrator (root, or a member of the server group administrators), you can also force the update');
             cy.get('[data-testid="operation-status"]').should('contain.text', `${updateCount} modules to update exceed the update limit of ${limit}`);
         });
 
@@ -227,7 +243,7 @@ describe('Module Management Community — Update all above the update limit', ()
             cy.get('[data-testid="update-limit-banner"]')
                 .should('be.visible')
                 .and('contain.text', `exceed the update limit of ${limit}`)
-                .and('not.contain.text', 'As root');
+                .and('not.contain.text', 'As a super administrator');
             openMoreActionsMenu();
             cy.get('[data-testid="force-update-all-btn"]').should('not.exist');
         });

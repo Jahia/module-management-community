@@ -327,7 +327,7 @@
     "updateAllLimit": {
       "title": "Warning: {{count}} modules to update exceed the update limit of {{limit}}",
       "message": "Update all refuses to update more than {{limit}} modules at once. Filter the modules and update them in smaller groups, or raise the limit: set maxModulesToUpdate in digital-factory-data/karaf/etc/org.jahia.support.modulemanagement.services.ModuleManagementCommunityService.cfg (0 means no limit). A dry run of Update all still shows the script.",
-      "rootMessage": "As root, you can also force the update of the {{count}} modules: in the ⋮ menu, choose Force update all.",
+      "rootMessage": "As a super administrator (root, or a member of the server group administrators), you can also force the update of the {{count}} modules: in the ⋮ menu, choose Force update all.",
       "refused": "Refused: {{count}} modules exceed the update limit of {{limit}}. See the warning above the table.",
       "dryRunOnly": "Dry run only: {{count}} modules exceed the update limit of {{limit}}, so the real run will be refused.",
       "confirm": {

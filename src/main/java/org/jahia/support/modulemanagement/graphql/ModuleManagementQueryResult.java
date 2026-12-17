@@ -10,9 +10,9 @@ import org.jahia.modules.graphql.provider.dxm.DataFetchingException;
 import org.jahia.modules.graphql.provider.dxm.util.GqlUtils;
 import org.jahia.osgi.BundleUtils;
 import org.jahia.services.content.JCRSessionFactory;
-import org.jahia.services.usermanager.JahiaUser;
 import org.jahia.support.modulemanagement.ExportOptions;
 import org.jahia.support.modulemanagement.ModuleManagementCommunityService;
+import org.jahia.support.modulemanagement.SuperAdministrators;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.FrameworkUtil;
 
@@ -58,10 +58,9 @@ public class ModuleManagementQueryResult {
 
     @GraphQLField
     @GraphQLName("canForceUpdateAll")
-    @GraphQLDescription("Return true if the current user can force the update of more modules than the limit: root only")
+    @GraphQLDescription("Return true if the current user can force the update of more modules than the limit: a super administrator, root or a member of the server group administrators")
     public boolean canForceUpdateAll() {
-        JahiaUser user = JCRSessionFactory.getInstance().getCurrentUser();
-        return user != null && user.isRoot();
+        return SuperAdministrators.isSuperAdministrator(JCRSessionFactory.getInstance().getCurrentUser());
     }
 
     @GraphQLField

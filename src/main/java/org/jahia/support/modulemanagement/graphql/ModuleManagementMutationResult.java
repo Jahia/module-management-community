@@ -10,10 +10,12 @@ import org.jahia.osgi.BundleUtils;
 import org.jahia.services.content.JCRSessionFactory;
 import org.jahia.services.usermanager.JahiaUser;
 import org.jahia.support.modulemanagement.ModuleManagementCommunityService;
+import org.jahia.support.modulemanagement.SuperAdministrators;
 
 import javax.jcr.RepositoryException;
 import java.io.IOException;
 import java.util.List;
+import java.util.function.Predicate;
 
 public class ModuleManagementMutationResult {
 
@@ -36,13 +38,18 @@ public class ModuleManagementMutationResult {
     }
 
     /**
-     * Refuses forceUpdateAll, which updates more modules than the limit, to every user but root.
+     * Refuses forceUpdateAll, which updates more modules than the limit, to every user but a super administrator.
      *
-     * @throws DataFetchingException when the update is forced by another user than root
+     * @throws DataFetchingException when the update is forced by a user who is not a super administrator
      */
     static void checkForceUpdateAll(boolean forceUpdateAll, JahiaUser user) {
-        if (forceUpdateAll && (user == null || !user.isRoot())) {
-            throw new DataFetchingException("Only the root user can force the update of more modules than the limit");
+        checkForceUpdateAll(forceUpdateAll, user, SuperAdministrators::isServerAdministrator);
+    }
+
+    static void checkForceUpdateAll(boolean forceUpdateAll, JahiaUser user, Predicate<String> serverAdministrator) {
+        if (forceUpdateAll && !SuperAdministrators.isSuperAdministrator(user, serverAdministrator)) {
+            throw new DataFetchingException("Only a super administrator (" + SuperAdministrators.DESCRIPTION +
+                    ") can force the update of more modules than the limit");
         }
     }
 
