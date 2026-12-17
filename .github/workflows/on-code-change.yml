@@ -1,0 +1,59 @@
+# Builds the module on each pull request, lints it, and runs its Cypress specs against a Jahia that runs the built jar.
+name: On code change (PR)
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  static-analysis:
+    name: Static analysis (linting, vulns)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jahia/jahia-modules-action/static-analysis@v2
+        with:
+          auditci_level: critical
+
+  build:
+    name: Build module
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/jahia/jahia-docker-mvn-cache:11-jdk-noble-mvn-loaded
+      credentials:
+        username: ${{ secrets.GH_PACKAGES_USERNAME }}
+        password: ${{ secrets.GH_PACKAGES_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jahia/jahia-modules-action/build@v2
+        with:
+          nexus_username: ${{ secrets.NEXUS_USERNAME }}
+          nexus_password: ${{ secrets.NEXUS_PASSWORD }}
+
+  integration-tests:
+    name: Integration tests
+    needs: build
+    # The test report of the reusable workflow is a check run
+    permissions:
+      actions: read
+      checks: write
+      contents: read
+      packages: read
+    secrets: inherit
+    uses: jahia/jahia-modules-action/.github/workflows/reusable-integration-tests.yml@v2
+    with:
+      module_id: module-management-community
+      module_branch: ${{ github.ref }}
+      provisioning_manifest: provisioning-manifest-build.yml
+      jahia_image: ghcr.io/jahia/jahia-ee-dev:8-SNAPSHOT
+      should_use_build_artifacts: true
+      should_skip_testrail: true
+      artifact_prefix: mmc
+      timeout_job: 60
