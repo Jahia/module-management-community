@@ -221,6 +221,9 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
      *     <li>a map with a time: the cache answers the calls of the next two hours, and {@code withMaven}
      *     says whether it also answers a call with {@code jahiaOnly} false.</li>
      * </ul>
+     * A snapshot with {@code storeUnreachable} comes from a forced check that could not read the store: it compared
+     * the modules with the index of an earlier read, keeps the time of the previous check, and answers the calls that
+     * are not forced until the store index is read again, whatever its age.
      * The {@code updates} map is always a fully-built unmodifiable map. Per Sonar S3077 the reference is
      * held in an {@link AtomicReference} rather than a plain volatile field.
      */
@@ -229,18 +232,21 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         final Instant checkedAt;
         /** True when the check also compared the plain OSGi bundles against Maven: {@code jahiaOnly} false, and Maven was available. */
         final boolean withMaven;
+        /** True when a forced check could not read the store index, so it kept the index of an earlier read. */
+        final boolean storeUnreachable;
 
-        UpdatesSnapshot(Map<String, String> updates, Instant checkedAt, boolean withMaven) {
+        UpdatesSnapshot(Map<String, String> updates, Instant checkedAt, boolean withMaven, boolean storeUnreachable) {
             this.updates = updates;
             this.checkedAt = checkedAt;
             this.withMaven = withMaven;
+            this.storeUnreachable = storeUnreachable;
         }
     }
 
     /**
      * The empty/not-populated snapshot: no updates map, no check timestamp.
      */
-    private static final UpdatesSnapshot EMPTY_SNAPSHOT = new UpdatesSnapshot(null, null, false);
+    private static final UpdatesSnapshot EMPTY_SNAPSHOT = new UpdatesSnapshot(null, null, false, false);
 
     private final AtomicReference<UpdatesSnapshot> updatesSnapshot = new AtomicReference<>(EMPTY_SNAPSHOT);
     private final UpdateDependencyCheck dependencyCheck = new UpdateDependencyCheck(
@@ -503,7 +509,8 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
      *
      * @param jahiaOnly   If true, only Jahia modules (module / system / templatesSet) are checked.
      * @param filters     Optional regex patterns to restrict which modules are checked.
-     * @param forceUpdate When true, bypass the 2-hour result cache and read the store index again.
+     * @param forceUpdate When true, bypass the 2-hour result cache and read the store index again. When the store
+     *                    does not answer, the check keeps the current index and the time of the previous check.
      * @return Set of update keys in the form {@code symbolicName/currentVersion : latestVersion}.
      */
     @Override
@@ -514,9 +521,11 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         Map<String, String> cached = snapshot.updates;
         Instant checkedAt = snapshot.checkedAt;
         // A check of the Jahia modules alone does not answer a call that also asks for the plain bundles.
-        if (!forceUpdate && (jahiaOnly || snapshot.withMaven)
-                && (checkedAt != null && Instant.now().minus(Duration.ofHours(2)).isBefore(checkedAt) && cached != null)) {
-            logger.info("Module updates is cached until {}", checkedAt.plus(Duration.ofHours(2)));
+        if (!forceUpdate && (jahiaOnly || snapshot.withMaven) && cached != null
+                && (snapshot.storeUnreachable
+                || (checkedAt != null && Instant.now().minus(Duration.ofHours(2)).isBefore(checkedAt)))) {
+            logger.info("Module updates is cached until {}", snapshot.storeUnreachable
+                    ? "the store index is read again" : checkedAt.plus(Duration.ofHours(2)));
             return keepJahiaModules(selectUpdates(cached, filters, patterns), jahiaOnly);
         }
 
@@ -529,8 +538,9 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         }
 
         // A forced check reads the store index again, so it sees a version that the store published since the last read.
-        if (forceUpdate) {
-            refreshStoreIndex();
+        if (forceUpdate && !reloadStoreIndex()) {
+            Map<String, String> published = checkUpdates(jahiaOnly, snapshot);
+            return keepJahiaModules(selectUpdates(published, filters, patterns), jahiaOnly);
         }
         Map<String, String> published = checkUpdates(jahiaOnly);
         return keepJahiaModules(selectUpdates(published, filters, patterns), jahiaOnly);
@@ -583,6 +593,14 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
      * again, and {@link #updateModules} still reads the updates that Maven found.
      */
     Map<String, String> checkUpdates(boolean jahiaOnly) {
+        return checkUpdates(jahiaOnly, null);
+    }
+
+    /**
+     * @param previous the snapshot before a forced check whose store read failed, whose time the check keeps; null
+     *                 for a check with the index of the last read
+     */
+    private Map<String, String> checkUpdates(boolean jahiaOnly, UpdatesSnapshot previous) {
         // Build into a local map and publish atomically once fully populated (thread-safe).
         Map<String, String> updates = new HashMap<>();
 
@@ -594,7 +612,8 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
         Map<String, String> published = Collections.unmodifiableMap(updates);
         // Publish map + timestamp together so readers never see a fresh map with a stale time.
-        updatesSnapshot.set(new UpdatesSnapshot(published, checked ? Instant.now() : null, withMaven));
+        Instant checkedAt = previous != null ? previous.checkedAt : Instant.now();
+        updatesSnapshot.set(new UpdatesSnapshot(published, checked ? checkedAt : null, withMaven, previous != null));
         return published;
     }
 
@@ -750,25 +769,51 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
     @Override
     public void refreshStoreIndex() {
+        reloadStoreIndex();
+    }
+
+    /**
+     * Reads the store index from the store. When the store does not answer, keeps the current index, and loads the
+     * bundled copy only when no index was read yet.
+     *
+     * @return true when the store answered
+     */
+    boolean reloadStoreIndex() {
         logger.info("Refreshing store module index from {}", storeModuleListUrl);
         try {
-            String json = StoreIndexHttpFetcher.fetchJson(storeModuleListUrl);
+            String json = fetchStoreIndexJson();
             Map<String, StoreModuleEntry> newIndex = buildStoreIndex(json);
             storeModuleIndex.set(Collections.unmodifiableMap(newIndex));
             updatesSnapshot.set(EMPTY_SNAPSHOT); // invalidate update cache
             logger.info("Store module index refreshed from URL: {} modules indexed", newIndex.size());
+            return true;
         } catch (StoreIndexUrlRejectedException e) {
+            String fallback = keepOrLoadBundledStoreIndex();
             if (e.isPolicyViolation()) {
-                logger.error("{} Using the bundled store module index instead.", e.getMessage());
+                logger.error("{} {}", e.getMessage(), fallback);
             } else {
-                logger.warn("{} Using the bundled store module index instead.", e.getMessage());
+                logger.warn("{} {}", e.getMessage(), fallback);
             }
-            loadBundledStoreIndex();
         } catch (Exception e) {
-            logger.warn("Failed to fetch store module index from URL ({}): {} — trying bundled fallback",
-                    storeModuleListUrl, e.getMessage());
-            loadBundledStoreIndex();
+            String fallback = keepOrLoadBundledStoreIndex();
+            logger.warn("Failed to fetch store module index from URL ({}): {} {}", storeModuleListUrl, e.getMessage(), fallback);
         }
+        return false;
+    }
+
+    String fetchStoreIndexJson() throws IOException {
+        return StoreIndexHttpFetcher.fetchJson(storeModuleListUrl);
+    }
+
+    /**
+     * @return what the store index now holds, for the log line of the failed read
+     */
+    private String keepOrLoadBundledStoreIndex() {
+        if (!storeModuleIndex.get().isEmpty()) {
+            return "Keeping the store module index of the last read.";
+        }
+        loadBundledStoreIndex();
+        return "Using the bundled store module index instead.";
     }
 
     /**
@@ -1026,6 +1071,11 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     @Override
     public Instant getLastUpdateTime() {
         return updatesSnapshot.get().checkedAt;
+    }
+
+    @Override
+    public boolean isStoreUnreachable() {
+        return updatesSnapshot.get().storeUnreachable;
     }
 
     @Override

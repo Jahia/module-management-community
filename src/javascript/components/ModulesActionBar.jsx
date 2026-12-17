@@ -16,6 +16,15 @@ const CLUSTER_OPERATIONS = [
     {key: 'pull', labelKey: 'label.table.actions.pull'}
 ];
 
+// A forced check that could not reach the store keeps the time of the previous check, or has none
+const lastUpdateKey = (lastUpdateTime, storeUnreachable) => {
+    if (!storeUnreachable) {
+        return 'label.lastUpdate';
+    }
+
+    return lastUpdateTime ? 'label.lastUpdateStoreUnreachable' : 'label.storeUnreachable';
+};
+
 /**
  * The action bar of the modules screen: the frequent actions as buttons, and every other action in a ⋮ menu.
  */
@@ -25,6 +34,7 @@ export const ModulesActionBar = ({
     isClustered,
     hasUpdates,
     lastUpdateTime,
+    storeUnreachable,
     preferences,
     onPreferencesChange,
     onRefresh,
@@ -90,15 +100,15 @@ export const ModulesActionBar = ({
                     icon={<Reload/>}
                     label={t('label.refresh')}
                     aria-label={t('label.refreshNow')}
-                    aria-describedby={lastUpdateTime ? lastUpdateId : undefined}
+                    aria-describedby={lastUpdateTime || storeUnreachable ? lastUpdateId : undefined}
                     aria-busy={isLoading || undefined}
                     data-testid="refresh-btn"
                     onClick={handleRefresh}/>
-            {lastUpdateTime && (
-                <Typography variant="caption" component="span" id={lastUpdateId} className={styles.lastUpdate} data-testid="last-update">
+            {(lastUpdateTime || storeUnreachable) && (
+                <Typography variant="caption" component="span" id={lastUpdateId} className={styles.lastUpdate} data-testid="last-update" data-store-unreachable={storeUnreachable || undefined}>
                     <Trans t={t}
-                           i18nKey="label.lastUpdate"
-                           values={{date: dayjs(lastUpdateTime).format('DD/MM/YYYY HH:mm')}}
+                           i18nKey={lastUpdateKey(lastUpdateTime, storeUnreachable)}
+                           values={{date: lastUpdateTime ? dayjs(lastUpdateTime).format('DD/MM/YYYY HH:mm') : ''}}
                            tOptions={{interpolation: {escapeValue: false}}}
                            components={{time: <time dateTime={lastUpdateTime}/>}}/>
                 </Typography>
@@ -205,6 +215,7 @@ ModulesActionBar.propTypes = {
     isClustered: PropTypes.bool.isRequired,
     hasUpdates: PropTypes.bool.isRequired,
     lastUpdateTime: PropTypes.string,
+    storeUnreachable: PropTypes.bool,
     preferences: PropTypes.object.isRequired,
     onPreferencesChange: PropTypes.func.isRequired,
     onRefresh: PropTypes.func.isRequired,

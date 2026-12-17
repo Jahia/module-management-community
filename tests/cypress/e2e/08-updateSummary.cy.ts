@@ -308,6 +308,49 @@ describe('Module Management Community — updates toolbar', () => {
         });
     });
 
+    it('a Refresh that cannot reach the store says so, and keeps the time of the previous check', () => {
+        // The lab reaches the store, so the test answers as a server whose store read failed
+        let previousCheck: string;
+        let forced = false;
+        cy.intercept('POST', '**/modules/graphql', req => {
+            const operations = operationsOf(req.body);
+            const index = operations.findIndex(operation => operation?.operationName === 'AvailableUpdates');
+            if (index >= 0) {
+                forced = forced || operations[index].variables?.force === true;
+                req.alias = forced ? 'CheckAfterRefresh' : 'AvailableUpdatesResult';
+                req.continue(res => {
+                    const result = operationsOf(res.body)[index];
+                    if (!result?.data) {
+                        return;
+                    }
+                    if (forced) {
+                        result.data.admin.modulesManagement.lastUpdateTime = previousCheck;
+                        result.data.admin.modulesManagement.storeUnreachable = true;
+                    } else {
+                        previousCheck = result.data.admin.modulesManagement.lastUpdateTime;
+                    }
+                });
+            }
+        });
+        visitPage();
+        cy.wait('@AvailableUpdatesResult').then(() => expect(previousCheck, 'a server that checks the updates').to.be.a('string'));
+        cy.get('[data-testid="last-update"]').should('contain.text', 'Latest updates checked at')
+            .and('not.have.attr', 'data-store-unreachable');
+        cy.get('[data-testid="refresh-btn"]', {timeout: 15000}).should('not.have.attr', 'aria-busy');
+
+        cy.get('[data-testid="refresh-btn"]').click();
+        cy.get('[data-testid="operation-status"]', {timeout: 30000})
+            .should('contain.text', 'Warning: the store could not be reached. The updates shown come from the previous check');
+        cy.get('[data-testid="last-update"]')
+            .should('have.attr', 'data-store-unreachable', 'true')
+            .and('contain.text', 'Store unreachable: updates from the check at')
+            .find('time')
+            .should(time => expect(time.attr('datetime'), 'the time of the previous check').to.equal(previousCheck));
+        cy.get('[data-testid="last-update"]').invoke('attr', 'id').then(id => {
+            cy.get('[data-testid="refresh-btn"]').should('have.attr', 'aria-describedby', id);
+        });
+    });
+
     it('Update all is a toolbar button whose label, icon and colour tell the dry run from a live run', () => {
         let updates = ['module-management-community/0.0.1:99.0.0'];
         const runs: unknown[] = [];

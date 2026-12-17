@@ -167,6 +167,7 @@
     "fetchUpdates": "Fetching updates",
     "fetchUpdatesDone": "Updates checked with the store: {{count}} available",
     "fetchUpdatesError": "The updates could not be checked with the store",
+    "fetchUpdatesStoreUnreachable": "Warning: the store could not be reached. The updates shown come from the previous check: {{count}} available",
     "help": "Help",
     "menu": {
       "more": "More actions",
@@ -214,6 +215,8 @@
       }
     },
     "lastUpdate": "Latest updates checked at <time>{{date}}</time>",
+    "lastUpdateStoreUnreachable": "Store unreachable: updates from the check at <time>{{date}}</time>",
+    "storeUnreachable": "Store unreachable: the updates come from an earlier read of the store index",
     "loading": "Loading...",
     "pagination": {
       "itemsPerPage": "Rows per page",

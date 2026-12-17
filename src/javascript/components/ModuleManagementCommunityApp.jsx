@@ -31,7 +31,7 @@ const INSTALLED_MODULES_QUERY = gql`query InstalledModules {
 }`;
 
 const AVAILABLE_UPDATES_QUERY = gql`query AvailableUpdates($force: Boolean) {
-    admin { modulesManagement { availableUpdates(force: $force) lastUpdateTime } }
+    admin { modulesManagement { availableUpdates(force: $force) lastUpdateTime storeUnreachable } }
 }`;
 
 const UPDATE_MODULES_MUTATION = gql`mutation (
@@ -124,6 +124,7 @@ const ModuleManagementCommunityApp = () => {
     const modulesManagement = installedData?.admin?.modulesManagement;
     const isClustered = Boolean(modulesManagement?.clustered);
     const lastUpdateTime = updatesData?.admin?.modulesManagement?.lastUpdateTime;
+    const storeUnreachable = Boolean(updatesData?.admin?.modulesManagement?.storeUnreachable);
 
     const updates = useMemo(() => (updatesData?.admin?.modulesManagement?.availableUpdates || [])
         .map(parseEntry)
@@ -282,7 +283,15 @@ const ModuleManagementCommunityApp = () => {
         setIsCheckingUpdates(true);
         try {
             const [, data] = await Promise.all([refreshAllModules(), checkUpdatesNow(), refreshRows()]);
-            announce(t('label.fetchUpdatesDone', {count: data?.admin?.modulesManagement?.availableUpdates?.length ?? 0}));
+            const count = data?.admin?.modulesManagement?.availableUpdates?.length ?? 0;
+            if (data?.admin?.modulesManagement?.storeUnreachable) {
+                // The server kept the store index and the time of the previous check
+                const message = t('label.fetchUpdatesStoreUnreachable', {count});
+                notify(message, ['closeButton', 'closeAfter5s']);
+                announce(message);
+            } else {
+                announce(t('label.fetchUpdatesDone', {count}));
+            }
         } catch (e) {
             console.error('Error checking the updates:', e);
             notify(t('label.fetchUpdatesError'), ['closeButton', 'closeAfter5s']);
@@ -472,6 +481,7 @@ const ModuleManagementCommunityApp = () => {
                                 isClustered={isClustered}
                                 hasUpdates={updates.length > 0}
                                 lastUpdateTime={lastUpdateTime}
+                                storeUnreachable={storeUnreachable}
                                 preferences={preferences}
                                 onPreferencesChange={setPreferences}
                                 onRefresh={handleRefresh}
