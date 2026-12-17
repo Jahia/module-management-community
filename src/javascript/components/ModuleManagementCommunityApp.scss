@@ -82,7 +82,7 @@
     margin-left: auto;
 }
 
-/* Row actions: the icon buttons show while the pointer is on the row or the focus is in it, and the ⋮ menu always shows. */
+/* Row actions: the icon buttons and the ⋮ menu always show. */
 .rowActions {
     display: flex;
     gap: var(--moon-spacing-nano);
@@ -93,20 +93,6 @@
 .hoverActions {
     display: flex;
     align-items: center;
-
-    opacity: 0;
-}
-
-.row:hover .hoverActions,
-.row:focus-within .hoverActions {
-    opacity: 1;
-}
-
-/* A touch screen has no hover, so the actions always show there instead of taking a tap while unseen. */
-@media (hover: none) {
-    .hoverActions {
-        opacity: 1;
-    }
 }
 
 /* A flex box drops the line box of an inline span, so the button sits in the middle of the row. */
