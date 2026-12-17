@@ -360,11 +360,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             return new UpdateModulesResult(Collections.emptySet(), null);
         }
 
-        if (!forceUpdateAll && (maxModulesToUpdate > 0 && updates.size() >= maxModulesToUpdate)) {
-            logger.warn("Found {} modules with updates, consider reviewing the list before proceeding", updates.size());
-            throw new DataFetchingException("Found " + updates.size() +
-                    " modules with updates, please refine filters or run in dryRun mode");
-        }
+        String limitWarning = checkUpdateLimit(updates.size(), maxModulesToUpdate, forceUpdateAll, dryRun);
 
         if (logger.isInfoEnabled()) {
             logger.info("Updating modules: {}", String.join(", ", updates));
@@ -378,7 +374,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         }
         updates = plan.updates;
         if (updates.isEmpty()) {
-            return new UpdateModulesResult(Collections.emptySet(), null, skipped);
+            return new UpdateModulesResult(Collections.emptySet(), null, skipped, Collections.emptyMap(), limitWarning);
         }
         String yamlScript = buildUpdateScript(updates, currentUpdates, ModuleManagementCommunityServiceImpl::startLevelOf,
                 settingsBean.getModuleStartLevel(), autostart, uninstallPrevious);
@@ -395,7 +391,34 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             logger.info("Dry run mode enabled, not executing provisioning script:\n{}", yamlScript);
         }
 
-        return new UpdateModulesResult(updates, yamlScript, skipped, plan.dependencies.getUnchecked());
+        return new UpdateModulesResult(updates, yamlScript, skipped, plan.dependencies.getUnchecked(), limitWarning);
+    }
+
+    @Override
+    public int getMaxModulesToUpdate() {
+        return maxModulesToUpdate;
+    }
+
+    /**
+     * Refuses an update of more modules than the limit, unless it is forced; a dry run above the limit runs, with a
+     * warning that the real run would be refused.
+     *
+     * @param updates            the number of modules that the update would update
+     * @param maxModulesToUpdate the limit, 0 for no limit
+     * @return the warning of a dry run above the limit, or null
+     * @throws DataFetchingException when a real update is above the limit and not forced
+     */
+    String checkUpdateLimit(int updates, int maxModulesToUpdate, boolean forceUpdateAll, boolean dryRun) {
+        if (forceUpdateAll || maxModulesToUpdate <= 0 || updates <= maxModulesToUpdate) {
+            return null;
+        }
+        String excess = "Found " + updates + " modules with updates, more than the limit of " + maxModulesToUpdate + " (maxModulesToUpdate)";
+        if (dryRun) {
+            return "Warning: the real run will be refused. " + excess +
+                    ": raise the limit, or, as a super administrator, force the update.";
+        }
+        logger.warn("Found {} modules with updates, more than the limit of {}", updates, maxModulesToUpdate);
+        throw new DataFetchingException(excess + ": please refine the filters, or raise the limit");
     }
 
     /** The updates that go in the script, sorted, and the outcome of the dependency check of the batch. */
@@ -695,7 +718,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                 return false;
             }
             Version latestStore = vs.parseVersion(latestVersionStr);
-            if (latestStore.compareTo(installed) <= 0) {
+            if (latestStore.compareTo(highestInstalledVersion(symbolicName, installed, vs)) <= 0) {
                 return false;
             }
             String key = symbolicName + "/" + bundle.getVersion() + " : " + latestVersionStr;
@@ -710,6 +733,28 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             logger.debug("Cannot parse installed version for {}: {}", symbolicName, e.getMessage());
             return false;
         }
+    }
+
+    /**
+     * Returns the highest version of {@code symbolicName} among the installed bundles, whatever their state, and
+     * {@code active}: no update is proposed below a version installed next to the active one.
+     */
+    private Version highestInstalledVersion(String symbolicName, Version active, VersionScheme vs) {
+        Version highest = active;
+        for (Bundle other : bundleContext.getBundles()) {
+            if (other.getState() == Bundle.UNINSTALLED || !symbolicName.equals(other.getSymbolicName())) {
+                continue;
+            }
+            try {
+                Version version = vs.parseVersion(other.getVersion().toString());
+                if (version.compareTo(highest) > 0) {
+                    highest = version;
+                }
+            } catch (InvalidVersionSpecificationException e) {
+                logger.debug("Cannot parse installed version {} of {}", other.getVersion(), symbolicName);
+            }
+        }
+        return highest;
     }
 
     /**

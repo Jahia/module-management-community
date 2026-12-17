@@ -9,8 +9,10 @@ import org.jahia.api.settings.SettingsBean;
 import org.jahia.modules.graphql.provider.dxm.DataFetchingException;
 import org.jahia.modules.graphql.provider.dxm.util.GqlUtils;
 import org.jahia.osgi.BundleUtils;
+import org.jahia.services.content.JCRSessionFactory;
 import org.jahia.support.modulemanagement.ExportOptions;
 import org.jahia.support.modulemanagement.ModuleManagementCommunityService;
+import org.jahia.support.modulemanagement.SuperAdministrators;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.FrameworkUtil;
 
@@ -47,6 +49,20 @@ public class ModuleManagementQueryResult {
             throw new IllegalStateException("SettingsBean is not available");
         }
         return settingsBean;
+    }
+
+    @GraphQLField
+    @GraphQLName("maxModulesToUpdate")
+    @GraphQLDescription("Return the most modules that one update updates, the setting maxModulesToUpdate; 0 means no limit")
+    public int getMaxModulesToUpdate() {
+        return getModuleManagementCommunityService().getMaxModulesToUpdate();
+    }
+
+    @GraphQLField
+    @GraphQLName("canForceUpdateAll")
+    @GraphQLDescription("Return true if the current user can force the update of more modules than the limit: a super administrator, root or a member of the server group administrators")
+    public boolean canForceUpdateAll() {
+        return SuperAdministrators.isSuperAdministrator(JCRSessionFactory.getInstance().getCurrentUser());
     }
 
     @GraphQLField

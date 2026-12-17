@@ -148,6 +148,12 @@ The module provides a comprehensive GraphQL API under `admin.modulesManagement` 
 - **`lastUpdateTime(): String`**
   - Returns the timestamp when available updates were last checked
 
+- **`maxModulesToUpdate(): Int`**
+  - Returns the most modules that one `updateModules` call updates, the setting `maxModulesToUpdate`; 0 means no limit
+
+- **`canForceUpdateAll(): Boolean`**
+  - Returns true when the current user can pass `forceUpdateAll`: a super administrator, that is root or a member of the server group `administrators`
+
 - **`clustered(): Boolean`**
   - Returns true if the Jahia instance is clustered (Karaf Cellar enabled)
 
@@ -170,11 +176,12 @@ The module provides a comprehensive GraphQL API under `admin.modulesManagement` 
   - Updates modules; returns the updated modules, the provisioning YAML, in `skipped` each update left out of the YAML, and in `unchecked` each update in the YAML whose dependencies could not be checked, each with its reason
   - Before it writes the YAML, it reads the manifest of each new version from its `downloadUrl` and leaves out an update when a dependency would be unmet after the batch: a module that the new version requires, or a module that an active module requires from the previous version. An update whose manifest cannot be read goes into the YAML unchecked, and another update that requires its module is checked against the version it installs; when that version cannot be read, the other update goes into the YAML unchecked too
   - `jahiaOnly` (default: true) — updates only Jahia modules if true
-  - `dryRun` (default: false) — previews changes without applying
+  - `dryRun` (default: false) — previews changes without applying; above `maxModulesToUpdate`, a dry run still runs, for every user, and returns `limitWarning`: the real run will be refused unless the limit is raised or the update is forced
   - `autostart` (default: false) — automatically starts bundles after update
   - `uninstallPrevious` (default: false) — written to the YAML as `uninstallPreviousVersion`; Jahia removes the previous version of each updated module whatever this flag says, even when the new version does not start
-  - `forceUpdateAll` (default: false) — forces update even if no new version available
+  - `forceUpdateAll` (default: false) — updates more modules than `maxModulesToUpdate`; only a super administrator (root, or a member of the server group `administrators`) can pass it, another user gets an error. The Karaf command `jahia:module-community-update --force` follows the same rule for the user logged in through SSH, and refuses `--force` in a shell that does not give its user, such as a provisioning `karafCommand`
   - `filters` — regex patterns to filter by module name
+  - Returns `limitWarning` (String) — set when a dry run found more modules to update than `maxModulesToUpdate`
 
 **Per-Bundle Operations:**
 - **`bundle(bundleId: Long)`** returns a mutation object with:

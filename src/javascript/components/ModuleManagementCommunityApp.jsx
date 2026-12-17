@@ -34,16 +34,22 @@ const AVAILABLE_UPDATES_QUERY = gql`query AvailableUpdates($force: Boolean) {
     admin { modulesManagement { availableUpdates(force: $force) lastUpdateTime storeUnreachable } }
 }`;
 
+// The limit of Update all, and whether the user, a super administrator only, can force an update above it
+const UPDATE_LIMIT_QUERY = gql`query UpdateLimit {
+    admin { modulesManagement { maxModulesToUpdate canForceUpdateAll } }
+}`;
+
 const UPDATE_MODULES_MUTATION = gql`mutation (
     $filter: [String], $dryRun: Boolean,
-    $autostart: Boolean, $uninstall: Boolean, $onStartup: Boolean
+    $autostart: Boolean, $uninstall: Boolean, $onStartup: Boolean, $force: Boolean
 ) {
     admin { modulesManagement {
         updateModules(
             jahiaOnly: true, filters: $filter,
             dryRun: $dryRun, autostart: $autostart,
-            uninstallPrevious: $uninstall, onStartup: $onStartup
-        ) { modules yamlScript skipped { module reason } unchecked { module reason } }
+            uninstallPrevious: $uninstall, onStartup: $onStartup,
+            forceUpdateAll: $force
+        ) { modules yamlScript skipped { module reason } unchecked { module reason } limitWarning }
     }}
 }`;
 
@@ -111,6 +117,8 @@ const ModuleManagementCommunityApp = () => {
         notifyOnNetworkStatusChange: true
     });
 
+    const {data: limitData} = useQuery(UPDATE_LIMIT_QUERY);
+
     // ── Mutations ──────────────────────────────────────────────────────────────
 
     const [updateAll] = useMutation(UPDATE_MODULES_MUTATION);
@@ -153,6 +161,10 @@ const ModuleManagementCommunityApp = () => {
             });
     }, [modulesManagement, updates]);
 
+    const updateLimit = limitData?.admin?.modulesManagement?.maxModulesToUpdate ?? 0;
+    const isOverLimit = updateLimit > 0 && updates.length > updateLimit;
+    const limitTitle = isOverLimit ? t('label.updateAllLimit.title', {count: updates.length, limit: updateLimit}) : '';
+
     const states = useMemo(() => [...new Set(modules.map(m => m.state))].sort(), [modules]);
     // An empty store index, or a store that serves no status, gives every module none: the page then shows no support status.
     const supports = useMemo(() => {
@@ -188,6 +200,13 @@ const ModuleManagementCommunityApp = () => {
         notificationContext.notify(message, options);
         announce(message);
     }, [notificationContext, announce]);
+
+    // The warning stays on screen while the page is above the limit, and is read once, when it appears.
+    useEffect(() => {
+        if (limitTitle) {
+            announce(limitTitle);
+        }
+    }, [limitTitle, announce]);
 
     const totalCount = filteredModules.length;
     const isFiltered = !isDefaultFilters(filters);
@@ -309,7 +328,7 @@ const ModuleManagementCommunityApp = () => {
         }
     }, [refreshAllModules, refetchUpdates, refreshRows]);
 
-    const handleUpdateAll = useCallback(async filterArg => {
+    const handleUpdateAll = useCallback(async (filterArg, force = false) => {
         announce(t('label.status.updating'));
         try {
             let expandedFilter = [];
@@ -325,7 +344,8 @@ const ModuleManagementCommunityApp = () => {
                 variables: {
                     filter: expandedFilter,
                     dryRun: preferences.dryRun, autostart: preferences.autostart,
-                    uninstall: preferences.uninstallPrevious, onStartup: preferences.onStartup
+                    uninstall: preferences.uninstallPrevious, onStartup: preferences.onStartup,
+                    force
                 }
             });
 
@@ -334,9 +354,10 @@ const ModuleManagementCommunityApp = () => {
             const yamlScript = updateResult?.yamlScript;
             const skipped = updateResult?.skipped ?? [];
             const unchecked = updateResult?.unchecked ?? [];
+            const limitWarning = updateResult?.limitWarning ?? null;
 
             if (preferences.dryRun && (yamlScript || skipped.length > 0)) {
-                setDryRunResult({modules: Array.from(updatedModules), yamlScript, skipped, unchecked});
+                setDryRunResult({modules: Array.from(updatedModules), yamlScript, skipped, unchecked, limitWarning});
             } else if (skipped.length === 0 && unchecked.length === 0) {
                 notify(
                     expandedFilter.length > 0 ?
@@ -480,6 +501,11 @@ const ModuleManagementCommunityApp = () => {
                                 isFiltered={isFiltered}
                                 isClustered={isClustered}
                                 hasUpdates={updates.length > 0}
+                                updateLimit={isOverLimit ? {
+                                    count: updates.length,
+                                    limit: updateLimit,
+                                    canForce: Boolean(limitData.admin.modulesManagement.canForceUpdateAll)
+                                } : undefined}
                                 lastUpdateTime={lastUpdateTime}
                                 storeUnreachable={storeUnreachable}
                                 preferences={preferences}
@@ -489,6 +515,7 @@ const ModuleManagementCommunityApp = () => {
                                 onUpload={() => setIsUploadOpen(true)}
                                 onInstallFromStore={() => setIsInstallFromStoreOpen(true)}
                                 onUpdateAll={() => handleUpdateAll([])}
+                                onForceUpdateAll={() => handleUpdateAll([], true)}
                                 onExport={() => setIsExportOpen(true)}
                                 onGenerateScript={() => setIsGenerateScriptOpen(true)}
                                 onCleanupJcr={handleCleanupJcr}
@@ -502,6 +529,14 @@ const ModuleManagementCommunityApp = () => {
                 <section className={styles.tableArea} aria-labelledby={TABLE_HEADING_ID}>
                     <h2 id={TABLE_HEADING_ID} className={styles.srOnly}>{t('label.table.title')}</h2>
                     {updatesData && !error && <UpdateSummary modules={modules} lastUpdate={lastUpdateTime} onShowJump={showJump}/>}
+                    {isOverLimit && (
+                        <Banner variant="warning" title={limitTitle} className={styles.limitBanner} data-testid="update-limit-banner">
+                            <p>{t('label.updateAllLimit.message', {limit: updateLimit})}</p>
+                            {limitData.admin.modulesManagement.canForceUpdateAll && (
+                                <p>{t('label.updateAllLimit.rootMessage', {count: updates.length})}</p>
+                            )}
+                        </Banner>
+                    )}
                     <ModuleFilters filters={filters} states={states} supports={supports} hasUpdates={updates.length > 0} onChange={changeFilter}/>
                     {content}
                 </section>
@@ -527,6 +562,7 @@ const ModuleManagementCommunityApp = () => {
                                     yamlScript={dryRunResult?.yamlScript}
                                     skipped={dryRunResult?.skipped}
                                     unchecked={dryRunResult?.unchecked}
+                                    limitWarning={dryRunResult?.limitWarning}
                                     onClose={() => setDryRunResult(null)}/>
                 <InstallFromStoreDialog
                     isOpen={isInstallFromStoreOpen}

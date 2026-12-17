@@ -73,6 +73,12 @@ public interface ModuleManagementCommunityService {
 
     UpdateModulesResult updateModules(boolean jahiaOnly, boolean dryRun, List<String> filters, boolean autostart, boolean uninstallPrevious, boolean forceUpdateAll, boolean onStartup) throws IOException;
 
+    /**
+     * @return the most modules that one update updates without forceUpdateAll, the setting maxModulesToUpdate; 0
+     *         means no limit
+     */
+    int getMaxModulesToUpdate();
+
     Set<String> listAvailableUpdates(boolean jahiaOnly, List<String> filters, boolean forceUpdate) throws IOException;
 
     List<Feature> getFeatures(boolean jahiaOnly, List<String> filters) throws IOException;
