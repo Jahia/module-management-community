@@ -18,7 +18,7 @@ public final class ClusteredModuleManagementMutations {
 
     @GraphQLField
     @GraphQLName("modulesManagement")
-    @GraphQLRequiresPermission(value = "graphqlAdminMutation")
+    @GraphQLRequiresPermission(value = "admin")
     public static ClusteredModuleManagementMutationResult modulesManagement() {
         return new ClusteredModuleManagementMutationResult();
     }

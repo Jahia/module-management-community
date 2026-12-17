@@ -282,10 +282,11 @@ curl -u admin -H 'Origin: https://jahia.example.com' -F archive=@snapshot.zip \
 
 ## Security
 
-All module management operations (GraphQL queries/mutations and REST endpoints) require the **`provisioningAccess`** permission, enforced via the OSGi authorization system:
+Each surface of the module requires a permission on the root path `/`:
 
-- **Permission:** `provisioningAccess` on root path `/`
-- **Configuration:** `/src/main/resources/META-INF/configurations/org.jahia.bundles.api.authorization-modulemanagementcommunity.yml`
+- **GraphQL mutations** (`admin.modulesManagement`): the **`admin`** permission, which the server administrator role carries.
+- **GraphQL queries** (`admin.modulesManagement`): the **`graphqlAdminQuery`** permission.
+- **REST endpoints:** the **`provisioningAccess`** permission, enforced through the OSGi authorization system, as `/src/main/resources/META-INF/configurations/org.jahia.bundles.api.authorization-modulemanagementcommunity.yml` declares.
 - **Note:** These are high-privilege operations that allow bundle deployment, execution, and potential RCE. Grant carefully; typically only admins and DevOps teams should have access.
 
 ### Store module index egress policy

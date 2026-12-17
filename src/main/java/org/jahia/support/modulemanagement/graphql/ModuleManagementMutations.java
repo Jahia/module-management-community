@@ -22,7 +22,7 @@ public final class ModuleManagementMutations {
 
     @GraphQLField
     @GraphQLName("modulesManagement")
-    @GraphQLRequiresPermission(value = "graphqlAdminMutation")
+    @GraphQLRequiresPermission(value = "admin")
     public static ModuleManagementMutationResult modulesManagement() {
         return new ModuleManagementMutationResult();
     }
