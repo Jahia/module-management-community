@@ -122,7 +122,7 @@ module.exports = (env, argv) => {
         mode: 'development'
     };
 
-    config.devtool = (argv.mode === 'production') ? 'source-map' : 'eval-source-map';
+    config.devtool = (argv.mode === 'production') ? false : 'eval-source-map';
 
     if (argv.analyze) {
         config.devtool = 'source-map';
