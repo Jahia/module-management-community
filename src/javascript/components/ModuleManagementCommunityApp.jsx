@@ -467,9 +467,10 @@ const ModuleManagementCommunityApp = () => {
 
                 <UploadModuleDialog isOpen={isUploadOpen}
                                     onClose={() => setIsUploadOpen(false)}
-                                    onDeploySuccess={() => {
+                                    onDeploySuccess={outcome => {
                                         setIsUploadOpen(false);
-                                        notify(t('label.upload.deploySuccess'), ['closeButton', 'closeAfter5s']);
+                                        // A skipped upload deployed nothing: repeat its warning, not the success
+                                        notify(outcome?.skipped ? outcome.message : t('label.upload.deploySuccess'), ['closeButton', 'closeAfter5s']);
                                         // Re-check available updates for the newly deployed module
                                         refreshAll();
                                     }}/>
