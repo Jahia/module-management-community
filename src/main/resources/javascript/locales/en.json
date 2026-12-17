@@ -326,9 +326,10 @@
     "updateAllForce": "Force update all",
     "updateAllLimit": {
       "title": "Warning: {{count}} modules to update exceed the update limit of {{limit}}",
-      "message": "Update all refuses to update more than {{limit}} modules at once. Filter the modules and update them in smaller groups, or raise the limit: set maxModulesToUpdate in digital-factory-data/karaf/etc/org.jahia.support.modulemanagement.services.ModuleManagementCommunityService.cfg (0 means no limit).",
+      "message": "Update all refuses to update more than {{limit}} modules at once. Filter the modules and update them in smaller groups, or raise the limit: set maxModulesToUpdate in digital-factory-data/karaf/etc/org.jahia.support.modulemanagement.services.ModuleManagementCommunityService.cfg (0 means no limit). A dry run of Update all still shows the script.",
       "rootMessage": "As root, you can also force the update of the {{count}} modules: in the ⋮ menu, choose Force update all.",
       "refused": "Refused: {{count}} modules exceed the update limit of {{limit}}. See the warning above the table.",
+      "dryRunOnly": "Dry run only: {{count}} modules exceed the update limit of {{limit}}, so the real run will be refused.",
       "confirm": {
         "title": "Force the update of {{count}} modules?",
         "messageLive": "Live mode: {{count}} modules will be updated now on this server, above the update limit of {{limit}}.",
@@ -345,6 +346,7 @@
         "noUpdates": "No modules require updates.",
         "skipped": "{{count}} update(s) skipped, as a dependency would be unmet after the update",
         "noApplicableUpdates": "No update can be applied.",
+        "limitWarning": "Warning: the real run will be refused, as the update exceeds the update limit",
         "unchecked": "{{count}} update(s) without a full dependency check: their manifest, or the manifest of an update they require, could not be read",
         "title": "Dry run — Update preview",
         "subtitle": "{{count}} module(s) would be updated",

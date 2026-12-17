@@ -1,13 +1,14 @@
 /**
  * Update all above the update limit, the setting maxModulesToUpdate:
  *
- *  - The server refuses an update of more modules than the limit, and only root can force it.
+ *  - The server refuses a real update of more modules than the limit, and only root can force it.
+ *  - A dry run above the limit runs for every administrator, and warns that the real run will be refused.
  *  - The page warns that the limit is too low and names the setting, with a text that stays on screen.
  *  - Update all is refused and says why, and root gets "Force update all" behind a confirmation.
  *
  * The spec lowers the limit below the number of updates that the store offers on this server, through the
  * configuration of the service, and restores it at the end. A forced update runs as a dry run only: the live run
- * is answered by a stub, so no module changes.
+ * is answered by a stub, so no module changes. A real run is sent only where the limit refuses it.
  */
 import {createUser, deleteUser, grantRoles} from '@jahia/cypress';
 
@@ -49,10 +50,17 @@ describe('Module Management Community — Update all above the update limit', ()
                 canForceUpdateAll: limits.data?.admin?.modulesManagement?.canForceUpdateAll as boolean | undefined
             })));
 
-    const updateAll = (auth: Auth, force: boolean) => graphql(auth,
-        `mutation ($force: Boolean) { admin { modulesManagement {
-            updateModules(jahiaOnly: true, dryRun: true, forceUpdateAll: $force) { modules }
-        } } }`, {force});
+    const updateAll = (auth: Auth, force: boolean, dryRun = true) => graphql(auth,
+        `mutation ($force: Boolean, $dryRun: Boolean) { admin { modulesManagement {
+            updateModules(jahiaOnly: true, dryRun: $dryRun, forceUpdateAll: $force) { modules limitWarning }
+        } } }`, {force, dryRun});
+
+    const switchToLiveMode = () => {
+        openMoreActionsMenu();
+        cy.get('[data-testid="update-options-btn"]').click();
+        cy.contains('Apply now').click();
+        cy.get('body').type('{esc}');
+    };
 
     /** Writes the limit in the configuration of the service, which restarts it, and waits for its updates */
     const setLimit = (value: number) => {
@@ -106,9 +114,20 @@ describe('Module Management Community — Update all above the update limit', ()
     });
 
     describe('GraphQL API', () => {
-        it('refuses an update of more modules than the limit, and names the setting', () => {
-            updateAll(asRoot(), false).then(body => {
+        it('refuses a real update of more modules than the limit, and names the setting', () => {
+            updateAll(asRoot(), false, false).then(body => {
                 expect(body.errors?.[0]?.message).to.contain(`Found ${updateCount} modules with updates, more than the limit of ${limit} (maxModulesToUpdate)`);
+            });
+        });
+
+        it('runs a dry run above the limit for an administrator who is not root, and warns that the real run will be refused', () => {
+            updateAll(asAdmin(), false).then(body => {
+                expect(body.errors, 'GraphQL errors').to.be.undefined;
+                const result = body.data.admin.modulesManagement.updateModules;
+                expect(result.modules.length).to.be.greaterThan(0);
+                expect(result.limitWarning).to.match(/^Warning: the real run will be refused\./);
+                expect(result.limitWarning).to.contain(`Found ${updateCount} modules with updates, more than the limit of ${limit} (maxModulesToUpdate)`);
+                expect(result.limitWarning).to.contain('raise the limit');
             });
         });
 
@@ -116,6 +135,7 @@ describe('Module Management Community — Update all above the update limit', ()
             updateAll(asRoot(), true).then(body => {
                 expect(body.errors, 'GraphQL errors').to.be.undefined;
                 expect(body.data.admin.modulesManagement.updateModules.modules.length).to.be.greaterThan(0);
+                expect(body.data.admin.modulesManagement.updateModules.limitWarning).to.equal(null);
             });
         });
 
@@ -124,8 +144,8 @@ describe('Module Management Community — Update all above the update limit', ()
                 expect(state.maxModulesToUpdate, 'the administrator reads the limit').to.equal(limit);
                 expect(state.canForceUpdateAll).to.equal(false);
             });
-            // The administrator reaches the service: without the force, the limit refuses the update
-            updateAll(asAdmin(), false).then(body => {
+            // The administrator reaches the service: without the force, the limit refuses the real update
+            updateAll(asAdmin(), false, false).then(body => {
                 expect(body.errors?.[0]?.message).to.contain('more than the limit');
             });
             updateAll(asAdmin(), true).then(body => {
@@ -147,8 +167,9 @@ describe('Module Management Community — Update all above the update limit', ()
             cy.get('[data-testid="operation-status"]').should('contain.text', `${updateCount} modules to update exceed the update limit of ${limit}`);
         });
 
-        it('refuses Update all and says why in its description', () => {
+        it('refuses Update all in live mode and says why in its description', () => {
             visitPage();
+            switchToLiveMode();
             openMoreActionsMenu();
             cy.get('[data-testid="update-all-btn"]')
                 .should('have.attr', 'aria-disabled', 'true')
@@ -188,10 +209,7 @@ describe('Module Management Community — Update all above the update limit', ()
                 }
             });
             visitPage();
-            openMoreActionsMenu();
-            cy.get('[data-testid="update-options-btn"]').click();
-            cy.contains('Apply now').click();
-            cy.get('body').type('{esc}');
+            switchToLiveMode();
             openMoreActionsMenu();
             cy.get('[data-testid="force-update-all-btn"]').should('contain.text', 'Force update all (LIVE)').click();
             cy.contains(`Live mode: ${updateCount} modules will be updated now on this server`).should('be.visible');
@@ -211,8 +229,32 @@ describe('Module Management Community — Update all above the update limit', ()
                 .and('contain.text', `exceed the update limit of ${limit}`)
                 .and('not.contain.text', 'As root');
             openMoreActionsMenu();
-            cy.get('[data-testid="update-all-btn"]').should('have.attr', 'aria-disabled', 'true');
             cy.get('[data-testid="force-update-all-btn"]').should('not.exist');
+        });
+
+        it('lets an administrator who is not root run a dry run of Update all, with a warning in the result', () => {
+            visitPage(admin);
+            openMoreActionsMenu();
+            cy.get('[data-testid="update-all-btn"]')
+                .should('not.have.attr', 'aria-disabled', 'true')
+                .and('contain.text', `Dry run only: ${updateCount} modules exceed the update limit of ${limit}`)
+                .click();
+            cy.get('[data-testid="dryrun-result-dialog"]', {timeout: 60000}).should('be.visible').within(() => {
+                cy.get('[data-testid="dryrun-limit-warning"]')
+                    .should('be.visible')
+                    .and('contain.text', 'Warning: the real run will be refused')
+                    .and('contain.text', `more than the limit of ${limit} (maxModulesToUpdate)`);
+                cy.get('pre').should('contain.text', 'installOrUpgradeBundle');
+            });
+            cy.get('[data-testid="dryrun-result-dialog"]').invoke('attr', 'aria-describedby')
+                .should('contain', 'dryrun-result-dialog-limit-warning');
+        });
+
+        it('refuses Update all in live mode to an administrator who is not root', () => {
+            visitPage(admin);
+            switchToLiveMode();
+            openMoreActionsMenu();
+            cy.get('[data-testid="update-all-btn"]').should('have.attr', 'aria-disabled', 'true');
         });
     });
 });

@@ -89,8 +89,9 @@ export const ModulesActionBar = ({
 
     const updateMode = preferences.dryRun ? t('label.updateAllBadgeDry') : t('label.updateAllBadgeLive');
     const modeDescription = preferences.dryRun ? t('label.updateAllDryRunTooltip') : t('label.updateAllLiveTooltip');
-    // Above the limit, the item stays in the menu, and says why it is refused
-    const limitRefusal = updateLimit && t('label.updateAllLimit.refused', {count: updateLimit.count, limit: updateLimit.limit});
+    // Above the limit, a live run stays in the menu and says why it is refused; a dry run runs, and says that the real run will not
+    const limitRefusal = updateLimit && !preferences.dryRun && t('label.updateAllLimit.refused', {count: updateLimit.count, limit: updateLimit.limit});
+    const limitDryRun = updateLimit && preferences.dryRun && t('label.updateAllLimit.dryRunOnly', {count: updateLimit.count, limit: updateLimit.limit});
     const lastUpdateText = lastUpdate ? t('label.lastUpdate', {date: lastUpdate, interpolation: {escapeValue: false}}) : undefined;
 
     return (
@@ -141,9 +142,9 @@ export const ModulesActionBar = ({
                             onClose={menu.close}
             >
                 <MenuGroup title={t('label.menu.section.updates')}>
-                    <ActionMenuItem isDescriptionHidden={!limitRefusal}
+                    <ActionMenuItem isDescriptionHidden={!limitRefusal && !limitDryRun}
                                     label={`${t('label.updateAll')} (${updateMode})`}
-                                    description={limitRefusal || modeDescription}
+                                    description={limitRefusal || limitDryRun || modeDescription}
                                     title={modeDescription}
                                     isDisabled={!hasUpdates || Boolean(limitRefusal)}
                                     tabIndex={-1}

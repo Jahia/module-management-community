@@ -353,7 +353,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             return new UpdateModulesResult(Collections.emptySet(), null);
         }
 
-        checkUpdateLimit(updates.size(), maxModulesToUpdate, forceUpdateAll);
+        String limitWarning = checkUpdateLimit(updates.size(), maxModulesToUpdate, forceUpdateAll, dryRun);
 
         if (logger.isInfoEnabled()) {
             logger.info("Updating modules: {}", String.join(", ", updates));
@@ -367,7 +367,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         }
         updates = plan.updates;
         if (updates.isEmpty()) {
-            return new UpdateModulesResult(Collections.emptySet(), null, skipped);
+            return new UpdateModulesResult(Collections.emptySet(), null, skipped, Collections.emptyMap(), limitWarning);
         }
         String yamlScript = buildUpdateScript(updates, currentUpdates, ModuleManagementCommunityServiceImpl::startLevelOf,
                 settingsBean.getModuleStartLevel(), autostart, uninstallPrevious);
@@ -384,7 +384,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             logger.info("Dry run mode enabled, not executing provisioning script:\n{}", yamlScript);
         }
 
-        return new UpdateModulesResult(updates, yamlScript, skipped, plan.dependencies.getUnchecked());
+        return new UpdateModulesResult(updates, yamlScript, skipped, plan.dependencies.getUnchecked(), limitWarning);
     }
 
     @Override
@@ -393,18 +393,25 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     }
 
     /**
-     * Refuses an update of more modules than the limit, unless it is forced.
+     * Refuses an update of more modules than the limit, unless it is forced; a dry run above the limit runs, with a
+     * warning that the real run would be refused.
      *
      * @param updates            the number of modules that the update would update
      * @param maxModulesToUpdate the limit, 0 for no limit
-     * @throws DataFetchingException when the update is above the limit and not forced
+     * @return the warning of a dry run above the limit, or null
+     * @throws DataFetchingException when a real update is above the limit and not forced
      */
-    void checkUpdateLimit(int updates, int maxModulesToUpdate, boolean forceUpdateAll) {
-        if (!forceUpdateAll && maxModulesToUpdate > 0 && updates > maxModulesToUpdate) {
-            logger.warn("Found {} modules with updates, more than the limit of {}", updates, maxModulesToUpdate);
-            throw new DataFetchingException("Found " + updates + " modules with updates, more than the limit of " +
-                    maxModulesToUpdate + " (maxModulesToUpdate): please refine the filters, or raise the limit");
+    String checkUpdateLimit(int updates, int maxModulesToUpdate, boolean forceUpdateAll, boolean dryRun) {
+        if (forceUpdateAll || maxModulesToUpdate <= 0 || updates <= maxModulesToUpdate) {
+            return null;
         }
+        String excess = "Found " + updates + " modules with updates, more than the limit of " + maxModulesToUpdate + " (maxModulesToUpdate)";
+        if (dryRun) {
+            return "Warning: the real run will be refused. " + excess +
+                    ": raise the limit, or, as a super administrator, force the update.";
+        }
+        logger.warn("Found {} modules with updates, more than the limit of {}", updates, maxModulesToUpdate);
+        throw new DataFetchingException(excess + ": please refine the filters, or raise the limit");
     }
 
     /** The updates that go in the script, sorted, and the outcome of the dependency check of the batch. */

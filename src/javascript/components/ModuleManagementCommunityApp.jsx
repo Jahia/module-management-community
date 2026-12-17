@@ -50,7 +50,7 @@ const UPDATE_MODULES_MUTATION = gql`mutation (
             dryRun: $dryRun, autostart: $autostart,
             uninstallPrevious: $uninstall, onStartup: $onStartup,
             forceUpdateAll: $force
-        ) { modules yamlScript skipped { module reason } unchecked { module reason } }
+        ) { modules yamlScript skipped { module reason } unchecked { module reason } limitWarning }
     }}
 }`;
 
@@ -311,9 +311,10 @@ const ModuleManagementCommunityApp = () => {
             const yamlScript = updateResult?.yamlScript;
             const skipped = updateResult?.skipped ?? [];
             const unchecked = updateResult?.unchecked ?? [];
+            const limitWarning = updateResult?.limitWarning ?? null;
 
             if (preferences.dryRun && (yamlScript || skipped.length > 0)) {
-                setDryRunResult({modules: Array.from(updatedModules), yamlScript, skipped, unchecked});
+                setDryRunResult({modules: Array.from(updatedModules), yamlScript, skipped, unchecked, limitWarning});
             } else if (skipped.length === 0 && unchecked.length === 0) {
                 notify(
                     expandedFilter.length > 0 ?
@@ -519,6 +520,7 @@ const ModuleManagementCommunityApp = () => {
                                     yamlScript={dryRunResult?.yamlScript}
                                     skipped={dryRunResult?.skipped}
                                     unchecked={dryRunResult?.unchecked}
+                                    limitWarning={dryRunResult?.limitWarning}
                                     onClose={() => setDryRunResult(null)}/>
                 <InstallFromStoreDialog
                     isOpen={isInstallFromStoreOpen}

@@ -1,10 +1,11 @@
 import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import * as PropTypes from 'prop-types';
-import {Button, ButtonToggle, Chip, Modal, ModalBody, ModalFooter, ModalHeader, Typography} from '@jahia/moonstone';
+import {Banner, Button, ButtonToggle, Chip, Modal, ModalBody, ModalFooter, ModalHeader, Typography} from '@jahia/moonstone';
 import {useTranslation} from 'react-i18next';
 import styles from './DryRunResultDialog.scss';
 
 const SUBTITLE_ID = 'dryrun-result-dialog-subtitle';
+const LIMIT_WARNING_ID = 'dryrun-result-dialog-limit-warning';
 
 const buildCurlCommand = yamlScript => {
     const host = window.location.origin;
@@ -23,7 +24,7 @@ const writeToClipboard = text => {
     return navigator.clipboard.writeText(text);
 };
 
-export const DryRunResultDialog = ({isOpen, onClose, modules, yamlScript, skipped, unchecked, title}) => {
+export const DryRunResultDialog = ({isOpen, onClose, modules, yamlScript, skipped, unchecked, limitWarning, title}) => {
     const {t} = useTranslation('module-management-community');
     const [viewMode, setViewMode] = useState('yaml'); // 'yaml' | 'curl'
     const [copyMessage, setCopyMessage] = useState('');
@@ -90,7 +91,7 @@ export const DryRunResultDialog = ({isOpen, onClose, modules, yamlScript, skippe
                className={styles.modal}
                aria-labelledby={undefined}
                aria-label={title || t('label.dryRun.dialog.title')}
-               aria-describedby={SUBTITLE_ID}
+               aria-describedby={limitWarning ? `${SUBTITLE_ID} ${LIMIT_WARNING_ID}` : SUBTITLE_ID}
                data-testid="dryrun-result-dialog"
                onOpenChange={open => !open && onClose()}
         >
@@ -101,6 +102,14 @@ export const DryRunResultDialog = ({isOpen, onClose, modules, yamlScript, skippe
                 </ModalHeader>
 
                 <ModalBody>
+                    {/* The text starts with "Warning:", so the cue is not the colour only; the dialog reads it as part of its description */}
+                    {limitWarning && (
+                        <div id={LIMIT_WARNING_ID} className={styles.skipped} data-testid="dryrun-limit-warning">
+                            <Banner variant="warning" title={t('label.dryRun.dialog.limitWarning')}>
+                                <p>{limitWarning}</p>
+                            </Banner>
+                        </div>
+                    )}
                     {skipped?.length > 0 && (
                         <div className={styles.skipped} data-testid="dryrun-skipped-updates">
                             <Typography variant="body" weight="bold">
@@ -221,5 +230,7 @@ DryRunResultDialog.propTypes = {
         module: PropTypes.string.isRequired,
         reason: PropTypes.string.isRequired
     })),
+    // Set when the dry run found more modules than the update limit: the real run will be refused
+    limitWarning: PropTypes.string,
     title: PropTypes.string
 };
