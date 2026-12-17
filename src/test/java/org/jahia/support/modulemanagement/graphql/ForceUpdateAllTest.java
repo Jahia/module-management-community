@@ -1,6 +1,7 @@
 package org.jahia.support.modulemanagement.graphql;
 
 import org.jahia.modules.graphql.provider.dxm.DataFetchingException;
+import org.jahia.services.usermanager.JahiaUser;
 import org.junit.Test;
 
 import java.util.function.Predicate;
@@ -18,14 +19,22 @@ public class ForceUpdateAllTest {
 
     private static final Predicate<String> ADMINISTRATORS_GROUP = "server-admin"::equals;
 
+    private static void assertAllowed(boolean force, JahiaUser user) {
+        try {
+            checkForceUpdateAll(force, user, ADMINISTRATORS_GROUP);
+        } catch (DataFetchingException e) {
+            fail(e.getMessage());
+        }
+    }
+
     @Test
     public void rootForcesTheUpdate() {
-        checkForceUpdateAll(true, user("root", true), ADMINISTRATORS_GROUP);
+        assertAllowed(true, user("root", true));
     }
 
     @Test
     public void aMemberOfTheServerAdministratorsGroupForcesTheUpdate() {
-        checkForceUpdateAll(true, user("server-admin", false), ADMINISTRATORS_GROUP);
+        assertAllowed(true, user("server-admin", false));
     }
 
     @Test
@@ -51,6 +60,6 @@ public class ForceUpdateAllTest {
 
     @Test
     public void anotherUserUpdatesWithoutForce() {
-        checkForceUpdateAll(false, user("site-admin", false), ADMINISTRATORS_GROUP);
+        assertAllowed(false, user("site-admin", false));
     }
 }

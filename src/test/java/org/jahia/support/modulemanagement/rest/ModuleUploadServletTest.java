@@ -24,6 +24,7 @@ import static org.junit.Assert.assertTrue;
 public class ModuleUploadServletTest {
 
     private static final String BOUNDARY = "----upload-test";
+    private static final String JAR_NAME = "m.jar";
 
     /** The force flags the service received, one per uploaded jar. */
     private final List<Boolean> forceFlags = new ArrayList<>();
@@ -104,21 +105,21 @@ public class ModuleUploadServletTest {
 
     @Test
     public void uploadWithoutForceFieldIsNotForced() {
-        upload(part("file", "m.jar", "jar"));
+        upload(part("file", JAR_NAME, "jar"));
 
         assertEquals(List.of(false), forceFlags);
     }
 
     @Test
     public void forceFieldBeforeTheFileForcesTheUpdate() {
-        upload(part("force", null, "true") + part("file", "m.jar", "jar"));
+        upload(part("force", null, "true") + part("file", JAR_NAME, "jar"));
 
         assertEquals(List.of(true), forceFlags);
     }
 
     @Test
     public void forceFieldOtherThanTrueIsNotForced() {
-        upload(part("force", null, "yes") + part("file", "m.jar", "jar"));
+        upload(part("force", null, "yes") + part("file", JAR_NAME, "jar"));
 
         assertEquals(List.of(false), forceFlags);
     }
@@ -127,7 +128,7 @@ public class ModuleUploadServletTest {
     public void skippedUploadAnswersSkippedTrue() {
         answer = DeploymentOutcome.skipped("Module m.jar is already installed in this version or a more recent one");
 
-        String json = upload(part("file", "m.jar", "jar"));
+        String json = upload(part("file", JAR_NAME, "jar"));
 
         assertTrue(json, json.contains("\"skipped\":true"));
         assertTrue(json, json.contains("\"message\":\"Module m.jar is already installed"));
@@ -135,7 +136,7 @@ public class ModuleUploadServletTest {
 
     @Test
     public void deployedUploadAnswersSkippedFalse() {
-        String json = upload(part("file", "m.jar", "jar"));
+        String json = upload(part("file", JAR_NAME, "jar"));
 
         assertTrue(json, json.contains("\"skipped\":false"));
         assertFalse(json, json.contains("error"));

@@ -32,6 +32,102 @@ const lastUpdateKey = (lastUpdateTime, storeUnreachable, storeUnreachableTooLong
 };
 
 /**
+ * The time of the last store check, or why there is none.
+ */
+const LastUpdate = ({id, lastUpdateTime, isStoreUnreachable, isStoreUnreachableTooLong}) => {
+    const {t} = useTranslation('module-management-community');
+    return (
+        <Typography variant="caption" component="span" id={id} className={styles.lastUpdate} data-testid="last-update" data-store-unreachable={isStoreUnreachable || undefined} data-store-unreachable-too-long={isStoreUnreachableTooLong || undefined}>
+            <Trans t={t}
+                   i18nKey={lastUpdateKey(lastUpdateTime, isStoreUnreachable, isStoreUnreachableTooLong)}
+                   values={{date: lastUpdateTime ? dayjs(lastUpdateTime).format('DD/MM/YYYY HH:mm') : ''}}
+                   tOptions={{interpolation: {escapeValue: false}}}
+                   components={{time: <time dateTime={lastUpdateTime}/>}}/>
+        </Typography>
+    );
+};
+
+LastUpdate.propTypes = {
+    id: PropTypes.string.isRequired,
+    lastUpdateTime: PropTypes.string,
+    isStoreUnreachable: PropTypes.bool,
+    isStoreUnreachableTooLong: PropTypes.bool
+};
+
+const updateAllClassName = (isUnavailable, isLive) => {
+    if (isUnavailable) {
+        return styles.unavailableButton;
+    }
+
+    return isLive ? menuStyles.dangerButton : undefined;
+};
+
+/**
+ * The Update all button, with the hidden texts that describe its mode, why it has nothing to update and the limit.
+ */
+const UpdateAllButton = ({isLive, hasUpdates, updateLimit, modeDescription, onUpdateAll}) => {
+    const {t} = useTranslation('module-management-community');
+    const updateAllModeId = useId();
+    const noUpdateId = useId();
+    const limitId = useId();
+
+    // Above the limit, a live run is refused and says why; a dry run runs, and says that the real run will not
+    const limitRefusal = updateLimit && isLive && t('label.updateAllLimit.refused', {count: updateLimit.count, limit: updateLimit.limit});
+    const limitDryRun = updateLimit && !isLive && t('label.updateAllLimit.dryRunOnly', {count: updateLimit.count, limit: updateLimit.limit});
+    const limitText = limitRefusal || limitDryRun;
+    const isUpdateAllUnavailable = !hasUpdates || Boolean(limitRefusal);
+
+    // Update all stays focusable when it cannot run, as after a live run, so the focus does not drop to the page.
+    const handleUpdateAll = () => {
+        if (!isUpdateAllUnavailable) {
+            onUpdateAll();
+        }
+    };
+
+    const liveProps = isLive ? {
+        color: 'danger',
+        icon: <Warning/>,
+        label: t('label.updateAllLive'),
+        'data-mode': 'live'
+    } : {
+        color: 'default',
+        icon: <Visibility/>,
+        label: t('label.updateAllDryRun'),
+        'data-mode': 'dry-run'
+    };
+
+    const updateAllDescription = [updateAllModeId, hasUpdates ? undefined : noUpdateId, limitText ? limitId : undefined]
+        .filter(Boolean)
+        .join(' ');
+
+    return (
+        <>
+            <Button variant="outlined"
+                    {...liveProps}
+                    className={updateAllClassName(isUpdateAllUnavailable, isLive)}
+                    aria-describedby={updateAllDescription}
+                    aria-disabled={isUpdateAllUnavailable || undefined}
+                    data-testid="update-all-btn"
+                    onClick={handleUpdateAll}/>
+            <span id={updateAllModeId} className={menuStyles.srOnly}>{modeDescription}</span>
+            <span id={noUpdateId} className={menuStyles.srOnly}>{t('label.summary.none')}</span>
+            <span id={limitId} className={menuStyles.srOnly} data-testid="update-all-limit">{limitText || ''}</span>
+        </>
+    );
+};
+
+UpdateAllButton.propTypes = {
+    isLive: PropTypes.bool.isRequired,
+    hasUpdates: PropTypes.bool.isRequired,
+    updateLimit: PropTypes.shape({
+        count: PropTypes.number.isRequired,
+        limit: PropTypes.number.isRequired
+    }),
+    modeDescription: PropTypes.string.isRequired,
+    onUpdateAll: PropTypes.func.isRequired
+};
+
+/**
  * The action bar of the modules screen: the frequent actions as buttons, and every other action in a ⋮ menu.
  */
 export const ModulesActionBar = ({
@@ -63,9 +159,6 @@ export const ModulesActionBar = ({
     const [isForceOpen, setIsForceOpen] = useState(false);
     const forceFocus = useReturnFocus(menu.getButton);
     const lastUpdateId = useId();
-    const updateAllModeId = useId();
-    const noUpdateId = useId();
-    const limitId = useId();
 
     // Each menu action closes the menu, which gives focus back to the ⋮ button, before it runs.
     // A dialog that the action opens then returns focus to that button when it closes.
@@ -108,31 +201,15 @@ export const ModulesActionBar = ({
     };
 
     const isLive = !preferences.dryRun;
-    const updateMode = isLive ? t('label.updateAllBadgeLive') : t('label.updateAllBadgeDry');
-    const modeDescription = isLive ? t('label.updateAllLiveTooltip') : t('label.updateAllDryRunTooltip');
-    // Above the limit, a live run is refused and says why; a dry run runs, and says that the real run will not
-    const limitRefusal = updateLimit && isLive && t('label.updateAllLimit.refused', {count: updateLimit.count, limit: updateLimit.limit});
-    const limitDryRun = updateLimit && !isLive && t('label.updateAllLimit.dryRunOnly', {count: updateLimit.count, limit: updateLimit.limit});
-    const limitText = limitRefusal || limitDryRun;
-    const isUpdateAllUnavailable = !hasUpdates || Boolean(limitRefusal);
-
-    // Update all stays focusable when it cannot run, as after a live run, so the focus does not drop to the page.
-    const handleUpdateAll = () => {
-        if (!isUpdateAllUnavailable) {
-            onUpdateAll();
-        }
+    const liveProps = isLive ? {
+        updateMode: t('label.updateAllBadgeLive'),
+        modeDescription: t('label.updateAllLiveTooltip')
+    } : {
+        updateMode: t('label.updateAllBadgeDry'),
+        modeDescription: t('label.updateAllDryRunTooltip')
     };
-
-    let updateAllClass;
-    if (isUpdateAllUnavailable) {
-        updateAllClass = styles.unavailableButton;
-    } else if (isLive) {
-        updateAllClass = menuStyles.dangerButton;
-    }
-
-    const updateAllDescription = [updateAllModeId, hasUpdates ? undefined : noUpdateId, limitText ? limitId : undefined]
-        .filter(Boolean)
-        .join(' ');
+    const {updateMode, modeDescription} = liveProps;
+    const hasLastUpdate = Boolean(lastUpdateTime || storeUnreachable);
 
     return (
         <>
@@ -140,32 +217,21 @@ export const ModulesActionBar = ({
                     icon={<Reload/>}
                     label={t('label.refresh')}
                     aria-label={t('label.refreshNow')}
-                    aria-describedby={lastUpdateTime || storeUnreachable ? lastUpdateId : undefined}
+                    aria-describedby={hasLastUpdate ? lastUpdateId : undefined}
                     aria-busy={isLoading || undefined}
                     data-testid="refresh-btn"
                     onClick={handleRefresh}/>
-            {(lastUpdateTime || storeUnreachable) && (
-                <Typography variant="caption" component="span" id={lastUpdateId} className={styles.lastUpdate} data-testid="last-update" data-store-unreachable={storeUnreachable || undefined} data-store-unreachable-too-long={storeUnreachableTooLong || undefined}>
-                    <Trans t={t}
-                           i18nKey={lastUpdateKey(lastUpdateTime, storeUnreachable, storeUnreachableTooLong)}
-                           values={{date: lastUpdateTime ? dayjs(lastUpdateTime).format('DD/MM/YYYY HH:mm') : ''}}
-                           tOptions={{interpolation: {escapeValue: false}}}
-                           components={{time: <time dateTime={lastUpdateTime}/>}}/>
-                </Typography>
+            {hasLastUpdate && (
+                <LastUpdate id={lastUpdateId}
+                            lastUpdateTime={lastUpdateTime}
+                            isStoreUnreachable={storeUnreachable}
+                            isStoreUnreachableTooLong={storeUnreachableTooLong}/>
             )}
-            <Button variant="outlined"
-                    color={isLive ? 'danger' : 'default'}
-                    className={updateAllClass}
-                    icon={isLive ? <Warning/> : <Visibility/>}
-                    label={isLive ? t('label.updateAllLive') : t('label.updateAllDryRun')}
-                    aria-describedby={updateAllDescription}
-                    aria-disabled={isUpdateAllUnavailable || undefined}
-                    data-testid="update-all-btn"
-                    data-mode={isLive ? 'live' : 'dry-run'}
-                    onClick={handleUpdateAll}/>
-            <span id={updateAllModeId} className={menuStyles.srOnly}>{modeDescription}</span>
-            <span id={noUpdateId} className={menuStyles.srOnly}>{t('label.summary.none')}</span>
-            <span id={limitId} className={menuStyles.srOnly} data-testid="update-all-limit">{limitText || ''}</span>
+            <UpdateAllButton isLive={isLive}
+                             hasUpdates={hasUpdates}
+                             updateLimit={updateLimit}
+                             modeDescription={modeDescription}
+                             onUpdateAll={onUpdateAll}/>
             <Button variant="ghost"
                     icon={<Upload/>}
                     label={t('label.upload.module')}

@@ -31,6 +31,7 @@ import static org.junit.Assert.assertTrue;
  */
 public class CheckUpdatesTest {
 
+    private static final Instant CHECK_TIME = Instant.parse("2026-12-01T10:00:00Z");
     private static final String PLAIN_BUNDLE_UPDATE = "org.example.plain/1.0.0 : 1.1.0";
     /** An update that only the result of an earlier check holds. */
     private static final String KEPT_UPDATE = "org.example.kept/1.0.0 : 2.0.0";
@@ -223,12 +224,14 @@ public class CheckUpdatesTest {
 
     @Test
     public void aForcedCallWithTheStoreUnreachableKeepsTheIndexAndTheTimeOfThePreviousCheck() throws Exception {
+        Clock checkClock = Clock.fixed(CHECK_TIME, ZoneOffset.UTC);
+        service.clock = checkClock;
         service.storeJson = ONE_MODULE_STORE_INDEX;
         service.listAvailableUpdates(true, null, true);
         Instant checkedAt = service.getLastUpdateTime();
         assertNotNull(checkedAt);
         assertFalse(service.isStoreUnreachable());
-        Thread.sleep(5);
+        service.clock = Clock.offset(checkClock, Duration.ofMinutes(1));
 
         service.storeJson = null;
         service.listAvailableUpdates(true, null, true);
@@ -255,12 +258,14 @@ public class CheckUpdatesTest {
 
     @Test
     public void aForcedCallThatReachesTheStoreAgainChecksNow() throws Exception {
+        Clock checkClock = Clock.fixed(CHECK_TIME, ZoneOffset.UTC);
+        service.clock = checkClock;
         service.storeJson = ONE_MODULE_STORE_INDEX;
         service.listAvailableUpdates(true, null, true);
         service.storeJson = null;
         service.listAvailableUpdates(true, null, true);
         Instant checkedAt = service.getLastUpdateTime();
-        Thread.sleep(5);
+        service.clock = Clock.offset(checkClock, Duration.ofMinutes(1));
 
         service.storeJson = ONE_MODULE_STORE_INDEX;
         service.listAvailableUpdates(true, null, true);
@@ -277,7 +282,7 @@ public class CheckUpdatesTest {
 
     @Test
     public void aResultOfAnUnreachableStoreYoungerThanADayAnswersWithoutReadingTheStore() throws Exception {
-        Instant checkedAt = Instant.parse("2026-12-01T10:00:00Z");
+        Instant checkedAt = CHECK_TIME;
         readOneModuleIndex();
         setSnapshot(Collections.singletonMap(KEPT_UPDATE, "url"), checkedAt, true);
         service.storeJson = null;
@@ -292,7 +297,7 @@ public class CheckUpdatesTest {
 
     @Test
     public void aResultOfAnUnreachableStoreOlderThanADayShowsNoUpdateWhileTheStoreIsDown() throws Exception {
-        Instant checkedAt = Instant.parse("2026-12-01T10:00:00Z");
+        Instant checkedAt = CHECK_TIME;
         readOneModuleIndex();
         setSnapshot(Collections.singletonMap(KEPT_UPDATE, "url"), checkedAt, true);
         service.storeJson = null;
@@ -310,7 +315,7 @@ public class CheckUpdatesTest {
 
     @Test
     public void aResultOfAnUnreachableStoreOlderThanADayGivesWayToAFreshCheckWhenTheStoreIsBack() throws Exception {
-        Instant checkedAt = Instant.parse("2026-12-01T10:00:00Z");
+        Instant checkedAt = CHECK_TIME;
         readOneModuleIndex();
         setSnapshot(Collections.singletonMap(KEPT_UPDATE, "url"), checkedAt, true);
         service.storeJson = ONE_MODULE_STORE_INDEX;
@@ -326,7 +331,7 @@ public class CheckUpdatesTest {
 
     @Test
     public void theBackgroundRefreshAgesTheResultLikeAForcedCall() throws Exception {
-        Instant checkedAt = Instant.parse("2026-12-01T10:00:00Z");
+        Instant checkedAt = CHECK_TIME;
         readOneModuleIndex();
         setSnapshot(Collections.singletonMap(KEPT_UPDATE, "url"), checkedAt, false);
         service.storeJson = null;

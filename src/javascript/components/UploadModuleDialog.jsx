@@ -22,11 +22,13 @@ const UPLOAD_URL = `${window.contextJsParameters?.contextPath || ''}/modules/mod
 const IMPORT_URL = `${window.contextJsParameters?.contextPath || ''}/modules/module-management-community/import`;
 
 // The modal is named by its header
+const I18N_NAMESPACE = 'module-management-community';
 const TITLE_ID = 'upload-module-dialog-title';
 const MODE_LABEL_ID = 'upload-module-dialog-mode-label';
 const HINT_ID = 'upload-dropzone-hint';
 const SELECTED_HINT_ID = 'upload-dropzone-selected-hint';
 const FORCE_HINT_ID = 'upload-force-hint';
+const FORCE_CHECKBOX_ID = 'upload-force-update';
 
 const formatSize = bytes => (bytes / 1024 / 1024).toFixed(2);
 
@@ -98,7 +100,7 @@ const canRetryWithForce = ({isSkipped, forceUpdate, config}) => isSkipped && !fo
 
 // Footer of the result screen; the footer lays its children out right to left, so Close stays the primary action
 const ResultActions = ({hasForceRetry, onClose, onForceRetry}) => {
-    const {t} = useTranslation('module-management-community');
+    const {t} = useTranslation(I18N_NAMESPACE);
     return (
         <>
             <Button
@@ -130,11 +132,12 @@ ResultActions.propTypes = {
 
 // Reinstalls a version that is already installed, as the force update of a provisioning script does
 const ForceUpdateOption = ({isChecked, isDisabled, onChange}) => {
-    const {t} = useTranslation('module-management-community');
+    const {t} = useTranslation(I18N_NAMESPACE);
     return (
         <div className={styles.forceGroup}>
-            <label className={styles.forceLabel}>
+            <label className={styles.forceLabel} htmlFor={FORCE_CHECKBOX_ID}>
                 <Checkbox
+                    id={FORCE_CHECKBOX_ID}
                     checked={isChecked}
                     isDisabled={isDisabled}
                     aria-describedby={FORCE_HINT_ID}
@@ -164,7 +167,7 @@ ForceUpdateOption.propTypes = {
  * @param {Function} onDeploySuccess Called when the result is closed, with {skipped, message}; parent should refetch modules.
  */
 export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
-    const {t} = useTranslation('module-management-community');
+    const {t} = useTranslation(I18N_NAMESPACE);
     const fileInputRef = useRef(null);
     const footerRef = useRef(null);
     const statusRef = useRef(null);
@@ -482,8 +485,8 @@ export const UploadModuleDialog = ({isOpen, onClose, onDeploySuccess}) => {
                                     <span role="img" aria-label={t('label.dialogs.status.success')}>✅</span>
                                 )}
                                 {isSkipped && (
-                                    <span role="img" aria-label={t('label.dialogs.status.warning')} className={styles.warningIcon}>
-                                        <Warning size="small"/>
+                                    <span className={styles.warningIcon}>
+                                        <Warning size="small" role="img" aria-label={t('label.dialogs.status.warning')}/>
                                     </span>
                                 )}
                                 {isDone && ' '}

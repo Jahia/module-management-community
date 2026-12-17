@@ -20,6 +20,14 @@ public class ModuleManagementCommunityUpdateCommandTest {
     private static final Predicate<String> ADMINISTRATORS_GROUP = "server-admin"::equals;
     private static final Function<String, JahiaUser> USERS = name -> "unknown".equals(name) ? null : user(name, "root".equals(name));
 
+    private static void assertAllowed(boolean force, String caller) {
+        try {
+            checkForce(force, caller, USERS, ADMINISTRATORS_GROUP);
+        } catch (SecurityException e) {
+            fail(e.getMessage());
+        }
+    }
+
     private static void assertRefused(String caller, String reason) {
         try {
             checkForce(true, caller, USERS, ADMINISTRATORS_GROUP);
@@ -32,12 +40,12 @@ public class ModuleManagementCommunityUpdateCommandTest {
 
     @Test
     public void rootForces() {
-        checkForce(true, "root", USERS, ADMINISTRATORS_GROUP);
+        assertAllowed(true, "root");
     }
 
     @Test
     public void aMemberOfTheServerAdministratorsGroupForces() {
-        checkForce(true, "server-admin", USERS, ADMINISTRATORS_GROUP);
+        assertAllowed(true, "server-admin");
     }
 
     @Test
@@ -57,7 +65,7 @@ public class ModuleManagementCommunityUpdateCommandTest {
 
     @Test
     public void anyoneRunsWithoutForce() {
-        checkForce(false, null, USERS, ADMINISTRATORS_GROUP);
-        checkForce(false, "site-admin", USERS, ADMINISTRATORS_GROUP);
+        assertAllowed(false, null);
+        assertAllowed(false, "site-admin");
     }
 }

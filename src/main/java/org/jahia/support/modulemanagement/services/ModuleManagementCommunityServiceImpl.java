@@ -567,7 +567,9 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             return keepJahiaModules(selectUpdates(cached, filters, patterns), jahiaOnly);
         }
         if (!forceUpdate && answersFromCache(snapshot, jahiaOnly)) {
-            logger.info("Module updates is cached until {}", checkedAt.plus(UPDATES_CACHE_WINDOW));
+            if (logger.isInfoEnabled()) {
+                logger.info("Module updates is cached until {}", checkedAt.plus(UPDATES_CACHE_WINDOW));
+            }
             return keepJahiaModules(selectUpdates(cached, filters, patterns), jahiaOnly);
         }
 
@@ -812,7 +814,9 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                     highest = version;
                 }
             } catch (InvalidVersionSpecificationException e) {
-                logger.debug("Cannot parse installed version {} of {}", other.getVersion(), symbolicName);
+                if (logger.isDebugEnabled()) {
+                    logger.debug("Cannot parse installed version {} of {}", other.getVersion(), symbolicName);
+                }
             }
         }
         return highest;
@@ -903,14 +907,16 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             return true;
         } catch (StoreIndexUrlRejectedException e) {
             String fallback = keepOrLoadBundledStoreIndex();
+            String message = e.getMessage();
             if (e.isPolicyViolation()) {
-                logger.error("{} {}", e.getMessage(), fallback);
+                logger.error("{} {}", message, fallback);
             } else {
-                logger.warn("{} {}", e.getMessage(), fallback);
+                logger.warn("{} {}", message, fallback);
             }
         } catch (Exception e) {
             String fallback = keepOrLoadBundledStoreIndex();
-            logger.warn("Failed to fetch store module index from URL ({}): {} {}", storeModuleListUrl, e.getMessage(), fallback);
+            String message = e.getMessage();
+            logger.warn("Failed to fetch store module index from URL ({}): {} {}", storeModuleListUrl, message, fallback);
         }
         return false;
     }
