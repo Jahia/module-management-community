@@ -31,7 +31,7 @@ const INSTALLED_MODULES_QUERY = gql`query InstalledModules {
 }`;
 
 const AVAILABLE_UPDATES_QUERY = gql`query AvailableUpdates($force: Boolean) {
-    admin { modulesManagement { availableUpdates(force: $force) lastUpdateTime storeUnreachable } }
+    admin { modulesManagement { availableUpdates(force: $force) lastUpdateTime storeUnreachable storeUnreachableTooLong } }
 }`;
 
 // The limit of Update all, and whether the user, a super administrator only, can force an update above it
@@ -133,6 +133,7 @@ const ModuleManagementCommunityApp = () => {
     const isClustered = Boolean(modulesManagement?.clustered);
     const lastUpdateTime = updatesData?.admin?.modulesManagement?.lastUpdateTime;
     const storeUnreachable = Boolean(updatesData?.admin?.modulesManagement?.storeUnreachable);
+    const storeUnreachableTooLong = Boolean(updatesData?.admin?.modulesManagement?.storeUnreachableTooLong);
 
     const updates = useMemo(() => (updatesData?.admin?.modulesManagement?.availableUpdates || [])
         .map(parseEntry)
@@ -200,6 +201,17 @@ const ModuleManagementCommunityApp = () => {
         notificationContext.notify(message, options);
         announce(message);
     }, [notificationContext, announce]);
+
+    // Next to Refresh, the warning stays on screen while the store is down for too long, and is read once, when it
+    // appears outside a Refresh, which reads it itself.
+    const tooLongAnnounced = useRef(false);
+    useEffect(() => {
+        if (storeUnreachableTooLong && !tooLongAnnounced.current && !isCheckingUpdates) {
+            announce(t('label.storeUnreachableTooLong'));
+        }
+
+        tooLongAnnounced.current = storeUnreachableTooLong;
+    }, [storeUnreachableTooLong, isCheckingUpdates, announce, t]);
 
     // The warning stays on screen while the page is above the limit, and is read once, when it appears.
     useEffect(() => {
@@ -303,11 +315,11 @@ const ModuleManagementCommunityApp = () => {
         try {
             const [, data] = await Promise.all([refreshAllModules(), checkUpdatesNow(), refreshRows()]);
             const count = data?.admin?.modulesManagement?.availableUpdates?.length ?? 0;
-            if (data?.admin?.modulesManagement?.storeUnreachable) {
+            if (data?.admin?.modulesManagement?.storeUnreachableTooLong) {
+                notify(t('label.storeUnreachableTooLong'), ['closeButton', 'closeAfter5s']);
+            } else if (data?.admin?.modulesManagement?.storeUnreachable) {
                 // The server kept the store index and the time of the previous check
-                const message = t('label.fetchUpdatesStoreUnreachable', {count});
-                notify(message, ['closeButton', 'closeAfter5s']);
-                announce(message);
+                notify(t('label.fetchUpdatesStoreUnreachable', {count}), ['closeButton', 'closeAfter5s']);
             } else {
                 announce(t('label.fetchUpdatesDone', {count}));
             }
@@ -508,6 +520,7 @@ const ModuleManagementCommunityApp = () => {
                                 } : undefined}
                                 lastUpdateTime={lastUpdateTime}
                                 storeUnreachable={storeUnreachable}
+                                storeUnreachableTooLong={storeUnreachableTooLong}
                                 preferences={preferences}
                                 onPreferencesChange={setPreferences}
                                 onRefresh={handleRefresh}
@@ -528,7 +541,7 @@ const ModuleManagementCommunityApp = () => {
                 {/* The admin shell holds the main landmark, so the table area is a named region inside it. */}
                 <section className={styles.tableArea} aria-labelledby={TABLE_HEADING_ID}>
                     <h2 id={TABLE_HEADING_ID} className={styles.srOnly}>{t('label.table.title')}</h2>
-                    {updatesData && !error && <UpdateSummary modules={modules} lastUpdate={lastUpdateTime} onShowJump={showJump}/>}
+                    {updatesData && !error && <UpdateSummary modules={modules} lastUpdate={storeUnreachableTooLong ? null : lastUpdateTime} onShowJump={showJump}/>}
                     {isOverLimit && (
                         <Banner variant="warning" title={limitTitle} className={styles.limitBanner} data-testid="update-limit-banner">
                             <p>{t('label.updateAllLimit.message', {limit: updateLimit})}</p>

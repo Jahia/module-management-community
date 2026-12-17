@@ -88,10 +88,15 @@ public interface ModuleManagementCommunityService {
     Instant getLastUpdateTime();
 
     /**
-     * @return true when the last forced check could not read the store index: its updates come from the index of an
+     * @return true when the last read of the store index failed: the updates come from the index of an
      * earlier read, and {@link #getLastUpdateTime} is the time of the check before it
      */
     boolean isStoreUnreachable();
+
+    /**
+     * @return true when the store has been unreachable for more than 24 hours: no update is shown until it answers again
+     */
+    boolean isStoreUnreachableTooLong();
 
     Bundle getBundleById(long bundleId);
 

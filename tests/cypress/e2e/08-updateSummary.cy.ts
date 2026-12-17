@@ -351,6 +351,41 @@ describe('Module Management Community — updates toolbar', () => {
         });
     });
 
+    it('a store unreachable for more than a day shows no update, and says so', () => {
+        // The lab reaches the store, so the test answers as a server whose store has been down for more than 24 hours
+        let forced = false;
+        cy.intercept('POST', '**/modules/graphql', req => {
+            const operations = operationsOf(req.body);
+            const index = operations.findIndex(operation => operation?.operationName === 'AvailableUpdates');
+            if (index >= 0) {
+                forced = forced || operations[index].variables?.force === true;
+                req.alias = forced ? 'CheckAfterRefresh' : 'AvailableUpdatesResult';
+                req.continue(res => {
+                    const result = operationsOf(res.body)[index];
+                    if (forced && result?.data) {
+                        Object.assign(result.data.admin.modulesManagement,
+                            {availableUpdates: [], storeUnreachable: true, storeUnreachableTooLong: true});
+                    }
+                });
+            }
+        });
+        visitPage();
+        cy.wait('@AvailableUpdatesResult');
+        cy.get('[data-testid="update-summary"]').should('exist');
+        cy.get('[data-testid="refresh-btn"]', {timeout: 15000}).should('not.have.attr', 'aria-busy');
+
+        cy.get('[data-testid="refresh-btn"]').click();
+        const warning = 'Warning: the store has been unreachable for more than 24 hours, so no update is shown until it answers again';
+        cy.get('[data-testid="operation-status"]', {timeout: 30000}).should('contain.text', warning);
+        cy.get('[data-testid="last-update"]')
+            .should('have.attr', 'data-store-unreachable-too-long', 'true')
+            .and('contain.text', warning)
+            .find('time')
+            .should('not.exist');
+        // No summary line says that every module is up to date
+        cy.get('[data-testid="update-summary"]').should('not.exist');
+    });
+
     it('Update all is a toolbar button whose label, icon and colour tell the dry run from a live run', () => {
         let updates = ['module-management-community/0.0.1:99.0.0'];
         const runs: unknown[] = [];
@@ -413,7 +448,7 @@ describe('Module Management Community — updates toolbar', () => {
         button().focus();
         button().click();
         cy.wait('@AvailableUpdatesResult');
-        cy.then(() => expect(runs, 'one live run').to.deep.equal([{filter: [], dryRun: false, autostart: true, uninstall: true, onStartup: false}]));
+        cy.then(() => expect(runs, 'one live run').to.deep.equal([{filter: [], dryRun: false, autostart: true, uninstall: true, onStartup: false, force: false}]));
         button().should('have.attr', 'aria-disabled', 'true');
         cy.focused().should('have.attr', 'data-testid', 'update-all-btn');
         button().click();

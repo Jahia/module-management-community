@@ -17,8 +17,13 @@ const CLUSTER_OPERATIONS = [
     {key: 'pull', labelKey: 'label.table.actions.pull'}
 ];
 
-// A forced check that could not reach the store keeps the time of the previous check, or has none
-const lastUpdateKey = (lastUpdateTime, storeUnreachable) => {
+// A check that could not reach the store keeps the time of the previous check, or has none, and shows no update
+// once the store is down for too long
+const lastUpdateKey = (lastUpdateTime, storeUnreachable, storeUnreachableTooLong) => {
+    if (storeUnreachableTooLong) {
+        return 'label.storeUnreachableTooLong';
+    }
+
     if (!storeUnreachable) {
         return 'label.lastUpdate';
     }
@@ -37,6 +42,7 @@ export const ModulesActionBar = ({
     updateLimit,
     lastUpdateTime,
     storeUnreachable,
+    storeUnreachableTooLong,
     preferences,
     onPreferencesChange,
     onRefresh,
@@ -139,9 +145,9 @@ export const ModulesActionBar = ({
                     data-testid="refresh-btn"
                     onClick={handleRefresh}/>
             {(lastUpdateTime || storeUnreachable) && (
-                <Typography variant="caption" component="span" id={lastUpdateId} className={styles.lastUpdate} data-testid="last-update" data-store-unreachable={storeUnreachable || undefined}>
+                <Typography variant="caption" component="span" id={lastUpdateId} className={styles.lastUpdate} data-testid="last-update" data-store-unreachable={storeUnreachable || undefined} data-store-unreachable-too-long={storeUnreachableTooLong || undefined}>
                     <Trans t={t}
-                           i18nKey={lastUpdateKey(lastUpdateTime, storeUnreachable)}
+                           i18nKey={lastUpdateKey(lastUpdateTime, storeUnreachable, storeUnreachableTooLong)}
                            values={{date: lastUpdateTime ? dayjs(lastUpdateTime).format('DD/MM/YYYY HH:mm') : ''}}
                            tOptions={{interpolation: {escapeValue: false}}}
                            components={{time: <time dateTime={lastUpdateTime}/>}}/>
@@ -271,6 +277,7 @@ ModulesActionBar.propTypes = {
     }),
     lastUpdateTime: PropTypes.string,
     storeUnreachable: PropTypes.bool,
+    storeUnreachableTooLong: PropTypes.bool,
     preferences: PropTypes.object.isRequired,
     onPreferencesChange: PropTypes.func.isRequired,
     onRefresh: PropTypes.func.isRequired,

@@ -221,6 +221,7 @@
     "lastUpdate": "Latest updates checked at <time>{{date}}</time>",
     "lastUpdateStoreUnreachable": "Store unreachable: updates from the check at <time>{{date}}</time>",
     "storeUnreachable": "Store unreachable: the updates come from an earlier read of the store index",
+    "storeUnreachableTooLong": "Warning: the store has been unreachable for more than 24 hours, so no update is shown until it answers again",
     "loading": "Loading...",
     "pagination": {
       "itemsPerPage": "Rows per page",

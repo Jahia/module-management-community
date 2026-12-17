@@ -75,9 +75,16 @@ public class ModuleManagementQueryResult {
 
     @GraphQLField
     @GraphQLName("storeUnreachable")
-    @GraphQLDescription("Return true when the last forced check could not reach the store: the updates come from the store index of an earlier read, and lastUpdateTime is the time of the previous check")
+    @GraphQLDescription("Return true when the last read of the store failed: the updates come from the store index of an earlier read, and lastUpdateTime is the time of the previous check")
     public boolean isStoreUnreachable() {
         return getModuleManagementCommunityService().isStoreUnreachable();
+    }
+
+    @GraphQLField
+    @GraphQLName("storeUnreachableTooLong")
+    @GraphQLDescription("Return true when the store has been unreachable for more than 24 hours: availableUpdates is empty until the store answers again")
+    public boolean isStoreUnreachableTooLong() {
+        return getModuleManagementCommunityService().isStoreUnreachableTooLong();
     }
 
 

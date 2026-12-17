@@ -75,6 +75,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
@@ -222,9 +223,11 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
      *     <li>a map with a time: the cache answers the calls of the next two hours, and {@code withMaven}
      *     says whether it also answers a call with {@code jahiaOnly} false.</li>
      * </ul>
-     * A snapshot with {@code storeUnreachable} comes from a forced check that could not read the store: it compared
-     * the modules with the index of an earlier read, keeps the time of the previous check, and answers the calls that
-     * are not forced until the store index is read again, whatever its age.
+     * A snapshot with {@code storeUnreachable} comes from a read of the store that failed: it compared the modules with
+     * the index of an earlier read, keeps the time of the previous check, and answers the calls that are not forced
+     * while that time is less than {@link #UNREACHABLE_STORE_MAX_AGE} old. Past that age, or with no time, a failed
+     * read publishes an empty map with {@code storeUnreachableTooLong}, which answers the calls that are not forced
+     * until a read of the store works.
      * The {@code updates} map is always a fully-built unmodifiable map. Per Sonar S3077 the reference is
      * held in an {@link AtomicReference} rather than a plain volatile field.
      */
@@ -233,14 +236,22 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         final Instant checkedAt;
         /** True when the check also compared the plain OSGi bundles against Maven: {@code jahiaOnly} false, and Maven was available. */
         final boolean withMaven;
-        /** True when a forced check could not read the store index, so it kept the index of an earlier read. */
+        /** True when a read of the store index failed, so the check kept the index of an earlier read. */
         final boolean storeUnreachable;
+        /** True when the store has been unreachable past {@link #UNREACHABLE_STORE_MAX_AGE}: the map is empty. */
+        final boolean storeUnreachableTooLong;
 
         UpdatesSnapshot(Map<String, String> updates, Instant checkedAt, boolean withMaven, boolean storeUnreachable) {
+            this(updates, checkedAt, withMaven, storeUnreachable, false);
+        }
+
+        UpdatesSnapshot(Map<String, String> updates, Instant checkedAt, boolean withMaven, boolean storeUnreachable,
+                        boolean storeUnreachableTooLong) {
             this.updates = updates;
             this.checkedAt = checkedAt;
             this.withMaven = withMaven;
             this.storeUnreachable = storeUnreachable;
+            this.storeUnreachableTooLong = storeUnreachableTooLong;
         }
     }
 
@@ -249,7 +260,14 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
      */
     private static final UpdatesSnapshot EMPTY_SNAPSHOT = new UpdatesSnapshot(null, null, false, false);
 
+    /** How long a check answers the calls that are not forced. */
+    private static final Duration UPDATES_CACHE_WINDOW = Duration.ofHours(2);
+    /** How long the result of a check is shown while the store does not answer. */
+    private static final Duration UNREACHABLE_STORE_MAX_AGE = Duration.ofHours(24);
+
     private final AtomicReference<UpdatesSnapshot> updatesSnapshot = new AtomicReference<>(EMPTY_SNAPSHOT);
+    /** The clock of the check times; a test sets its own. */
+    Clock clock = Clock.systemUTC();
     private final UpdateDependencyCheck dependencyCheck = new UpdateDependencyCheck(
             url -> ModuleDependencies.fromManifest(StoreIndexHttpFetcher.fetchManifest(url)));
     private BundleContext bundleContext;
@@ -544,12 +562,12 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         UpdatesSnapshot snapshot = updatesSnapshot.get();
         Map<String, String> cached = snapshot.updates;
         Instant checkedAt = snapshot.checkedAt;
-        // A check of the Jahia modules alone does not answer a call that also asks for the plain bundles.
-        if (!forceUpdate && (jahiaOnly || snapshot.withMaven) && cached != null
-                && (snapshot.storeUnreachable
-                || (checkedAt != null && Instant.now().minus(Duration.ofHours(2)).isBefore(checkedAt)))) {
-            logger.info("Module updates is cached until {}", snapshot.storeUnreachable
-                    ? "the store index is read again" : checkedAt.plus(Duration.ofHours(2)));
+        if (!forceUpdate && answersWhileStoreUnreachable(snapshot, jahiaOnly)) {
+            logger.info("Module updates of the last check whose store read failed, at {}", checkedAt);
+            return keepJahiaModules(selectUpdates(cached, filters, patterns), jahiaOnly);
+        }
+        if (!forceUpdate && answersFromCache(snapshot, jahiaOnly)) {
+            logger.info("Module updates is cached until {}", checkedAt.plus(UPDATES_CACHE_WINDOW));
             return keepJahiaModules(selectUpdates(cached, filters, patterns), jahiaOnly);
         }
 
@@ -562,12 +580,55 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         }
 
         // A forced check reads the store index again, so it sees a version that the store published since the last read.
-        if (forceUpdate && !reloadStoreIndex()) {
-            Map<String, String> published = checkUpdates(jahiaOnly, snapshot);
+        // A check after a failed read tries the store again.
+        if ((forceUpdate || snapshot.storeUnreachable) && !reloadStoreIndex()) {
+            Map<String, String> published = checkWithoutTheStore(jahiaOnly, snapshot);
             return keepJahiaModules(selectUpdates(published, filters, patterns), jahiaOnly);
         }
         Map<String, String> published = checkUpdates(jahiaOnly);
         return keepJahiaModules(selectUpdates(published, filters, patterns), jahiaOnly);
+    }
+
+    /**
+     * A check of the Jahia modules alone does not answer a call that also asks for the plain bundles.
+     */
+    private boolean answersFromCache(UpdatesSnapshot snapshot, boolean jahiaOnly) {
+        return !snapshot.storeUnreachable && snapshot.updates != null && (jahiaOnly || snapshot.withMaven)
+                && isYoungerThan(snapshot.checkedAt, UPDATES_CACHE_WINDOW);
+    }
+
+    private boolean answersWhileStoreUnreachable(UpdatesSnapshot snapshot, boolean jahiaOnly) {
+        if (!snapshot.storeUnreachable || snapshot.updates == null) {
+            return false;
+        }
+        return snapshot.storeUnreachableTooLong
+                || ((jahiaOnly || snapshot.withMaven) && isYoungerThan(snapshot.checkedAt, UNREACHABLE_STORE_MAX_AGE));
+    }
+
+    private boolean isYoungerThan(Instant time, Duration age) {
+        return time != null && Instant.now(clock).minus(age).isBefore(time);
+    }
+
+    /**
+     * After a failed read of the store, checks the modules with the kept index and keeps the time of the previous
+     * check, or shows no update when that check is too old.
+     */
+    private Map<String, String> checkWithoutTheStore(boolean jahiaOnly, UpdatesSnapshot previous) {
+        return dropWhenTooOld(previous) ? Collections.emptyMap() : checkUpdates(jahiaOnly, previous);
+    }
+
+    /**
+     * @return true when the previous check is too old to show while the store does not answer, after publishing the
+     * empty result that says so
+     */
+    private boolean dropWhenTooOld(UpdatesSnapshot previous) {
+        if (!previous.storeUnreachableTooLong && isYoungerThan(previous.checkedAt, UNREACHABLE_STORE_MAX_AGE)) {
+            return false;
+        }
+        logger.warn("The store has been unreachable for more than {}: no update is shown until it answers again",
+                UNREACHABLE_STORE_MAX_AGE);
+        updatesSnapshot.set(new UpdatesSnapshot(Collections.emptyMap(), previous.checkedAt, false, true, true));
+        return true;
     }
 
     /**
@@ -636,7 +697,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
         Map<String, String> published = Collections.unmodifiableMap(updates);
         // Publish map + timestamp together so readers never see a fresh map with a stale time.
-        Instant checkedAt = previous != null ? previous.checkedAt : Instant.now();
+        Instant checkedAt = previous != null ? previous.checkedAt : Instant.now(clock);
         updatesSnapshot.set(new UpdatesSnapshot(published, checked ? checkedAt : null, withMaven, previous != null));
         return published;
     }
@@ -815,7 +876,14 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
     @Override
     public void refreshStoreIndex() {
-        reloadStoreIndex();
+        if (reloadStoreIndex()) {
+            return;
+        }
+        // The result of the last check now comes from a store that did not answer, and ages as such
+        UpdatesSnapshot snapshot = updatesSnapshot.get();
+        if (snapshot.updates != null && !dropWhenTooOld(snapshot)) {
+            updatesSnapshot.set(new UpdatesSnapshot(snapshot.updates, snapshot.checkedAt, snapshot.withMaven, true));
+        }
     }
 
     /**
@@ -1122,6 +1190,11 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     @Override
     public boolean isStoreUnreachable() {
         return updatesSnapshot.get().storeUnreachable;
+    }
+
+    @Override
+    public boolean isStoreUnreachableTooLong() {
+        return updatesSnapshot.get().storeUnreachableTooLong;
     }
 
     @Override

@@ -11,8 +11,10 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
@@ -30,6 +32,8 @@ import static org.junit.Assert.assertTrue;
 public class CheckUpdatesTest {
 
     private static final String PLAIN_BUNDLE_UPDATE = "org.example.plain/1.0.0 : 1.1.0";
+    /** An update that only the result of an earlier check holds. */
+    private static final String KEPT_UPDATE = "org.example.kept/1.0.0 : 2.0.0";
     /** A store index of one module, which no other index of the test holds. */
     private static final String ONE_MODULE_STORE_INDEX = "[{\"modules\": [{\"jcrprimarytype\": \"jnt:forgeModule\","
             + " \"name\": \"only-in-the-last-read\", \"groupId\": \"org.example\", \"versions\": [{\"version\": \"2.0.0\"}]}]}]";
@@ -236,7 +240,7 @@ public class CheckUpdatesTest {
     }
 
     @Test
-    public void theCheckOfAFailedStoreReadAnswersTheNextCallsWhateverItsAge() throws Exception {
+    public void theCheckOfAFailedStoreReadAnswersTheNextCallsPastTheTwoHours() throws Exception {
         service.storeJson = ONE_MODULE_STORE_INDEX;
         service.listAvailableUpdates(true, null, true);
         Instant threeHoursAgo = Instant.now().minus(Duration.ofHours(3));
@@ -271,18 +275,95 @@ public class CheckUpdatesTest {
         assertTrue(storeIndex().size() > 1);
     }
 
+    @Test
+    public void aResultOfAnUnreachableStoreYoungerThanADayAnswersWithoutReadingTheStore() throws Exception {
+        Instant checkedAt = Instant.parse("2026-12-01T10:00:00Z");
+        readOneModuleIndex();
+        setSnapshot(Collections.singletonMap(KEPT_UPDATE, "url"), checkedAt, true);
+        service.storeJson = null;
+        service.clock = Clock.fixed(checkedAt.plus(Duration.ofHours(23)), ZoneOffset.UTC);
+
+        assertEquals(Collections.singleton(KEPT_UPDATE), service.listAvailableUpdates(true, null, false));
+        assertEquals(0, service.storeIndexReads);
+        assertTrue(service.isStoreUnreachable());
+        assertFalse(service.isStoreUnreachableTooLong());
+        assertEquals(checkedAt, service.getLastUpdateTime());
+    }
+
+    @Test
+    public void aResultOfAnUnreachableStoreOlderThanADayShowsNoUpdateWhileTheStoreIsDown() throws Exception {
+        Instant checkedAt = Instant.parse("2026-12-01T10:00:00Z");
+        readOneModuleIndex();
+        setSnapshot(Collections.singletonMap(KEPT_UPDATE, "url"), checkedAt, true);
+        service.storeJson = null;
+        service.clock = Clock.fixed(checkedAt.plus(Duration.ofHours(25)), ZoneOffset.UTC);
+
+        assertTrue(service.listAvailableUpdates(true, null, false).isEmpty());
+        assertEquals("the call tries the store again", 1, service.storeIndexReads);
+        assertTrue(service.isStoreUnreachable());
+        assertTrue(service.isStoreUnreachableTooLong());
+
+        assertTrue(service.listAvailableUpdates(true, null, false).isEmpty());
+        assertTrue(service.listAvailableUpdates(true, null, true).isEmpty());
+        assertTrue(service.isStoreUnreachableTooLong());
+    }
+
+    @Test
+    public void aResultOfAnUnreachableStoreOlderThanADayGivesWayToAFreshCheckWhenTheStoreIsBack() throws Exception {
+        Instant checkedAt = Instant.parse("2026-12-01T10:00:00Z");
+        readOneModuleIndex();
+        setSnapshot(Collections.singletonMap(KEPT_UPDATE, "url"), checkedAt, true);
+        service.storeJson = ONE_MODULE_STORE_INDEX;
+        Instant now = checkedAt.plus(Duration.ofHours(25));
+        service.clock = Clock.fixed(now, ZoneOffset.UTC);
+
+        assertFalse(service.listAvailableUpdates(true, null, false).contains(KEPT_UPDATE));
+        assertEquals(1, service.storeIndexReads);
+        assertFalse(service.isStoreUnreachable());
+        assertFalse(service.isStoreUnreachableTooLong());
+        assertEquals(now, service.getLastUpdateTime());
+    }
+
+    @Test
+    public void theBackgroundRefreshAgesTheResultLikeAForcedCall() throws Exception {
+        Instant checkedAt = Instant.parse("2026-12-01T10:00:00Z");
+        readOneModuleIndex();
+        setSnapshot(Collections.singletonMap(KEPT_UPDATE, "url"), checkedAt, false);
+        service.storeJson = null;
+        service.clock = Clock.fixed(checkedAt.plus(Duration.ofHours(3)), ZoneOffset.UTC);
+        service.refreshStoreIndex();
+        assertTrue(service.isStoreUnreachable());
+        assertEquals(Collections.singleton(KEPT_UPDATE), service.listAvailableUpdates(true, null, false));
+
+        service.clock = Clock.fixed(checkedAt.plus(Duration.ofHours(25)), ZoneOffset.UTC);
+        service.refreshStoreIndex();
+        assertTrue(service.isStoreUnreachableTooLong());
+        assertTrue(service.listAvailableUpdates(true, null, false).isEmpty());
+    }
+
+    /** A first read of the store, as at the start of the server: the bundled index then plays no part. */
+    private void readOneModuleIndex() {
+        service.storeJson = ONE_MODULE_STORE_INDEX;
+        service.refreshStoreIndex();
+        service.storeIndexReads = 0;
+    }
+
     @SuppressWarnings("unchecked")
     private Map<String, Object> storeIndex() throws Exception {
         return ((AtomicReference<Map<String, Object>>) field("storeModuleIndex").get(service)).get();
     }
 
-    @SuppressWarnings("unchecked")
     private void setSnapshot(Map<String, String> updates, Instant checkedAt) throws Exception {
+        setSnapshot(updates, checkedAt, false);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void setSnapshot(Map<String, String> updates, Instant checkedAt, boolean storeUnreachable) throws Exception {
         AtomicReference<Object> reference = (AtomicReference<Object>) field("updatesSnapshot").get(service);
         Constructor<?> constructor = reference.get().getClass()
                 .getDeclaredConstructor(Map.class, Instant.class, boolean.class, boolean.class);
         constructor.setAccessible(true);
-        reference.set(constructor.newInstance(updates, checkedAt, false, false));
+        reference.set(constructor.newInstance(updates, checkedAt, false, storeUnreachable));
     }
 
     @SuppressWarnings("unchecked")
