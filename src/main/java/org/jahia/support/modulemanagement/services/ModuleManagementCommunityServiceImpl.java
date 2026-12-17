@@ -1257,7 +1257,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     public String installBundleVersionFromJcr(String jcrPath) throws IOException {
         // SECURITY: the jcrPath is client-supplied. Only allow paths under the managed bundle
         // store so an attacker cannot install an arbitrary JCR binary as an OSGi bundle.
-        if (jcrPath == null || !jcrPath.startsWith(JCR_BUNDLES_BASE_PATH + "/")) {
+        if (!isStoredBundlePath(jcrPath)) {
             throw new IOException("Invalid JCR bundle path: must be located under " + JCR_BUNDLES_BASE_PATH);
         }
         // Derive symbolicName and targetVersion from the JCR path structure:
@@ -1354,6 +1354,23 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         return result;
     }
 
+    /**
+     * Whether the path names a node under the bundle store by plain names alone: no empty, "." or ".." segment,
+     * and no index or namespace syntax.
+     */
+    static boolean isStoredBundlePath(String jcrPath) {
+        if (jcrPath == null || !jcrPath.startsWith(JCR_BUNDLES_BASE_PATH + JCR_PATH_SEPARATOR)) {
+            return false;
+        }
+        for (String segment : jcrPath.substring(1).split(JCR_PATH_SEPARATOR, -1)) {
+            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)
+                    || StringUtils.containsAny(segment, '[', ']', '{', '}')) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void copyJARToTmpFile(String jcrPath, String[] fileNameHolder, File tempFile) throws IOException {
         try {
             // Stream JCR binary directly to disk — never holds the full JAR in memory
@@ -1362,6 +1379,9 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                     Constants.EDIT_WORKSPACE, null,
                     session -> {
                         Node jarNode = session.getNode(jcrPath);
+                        if (!isStoredBundlePath(jarNode.getPath())) {
+                            throw new RepositoryException("Invalid JCR bundle path: must be located under " + JCR_BUNDLES_BASE_PATH);
+                        }
                         fileNameHolder[0] = jarNode.getName();
                         Node content = jarNode.getNode(JCR_CONTENT);
                         javax.jcr.Binary binary = content.getProperty(JCR_DATA).getBinary();
