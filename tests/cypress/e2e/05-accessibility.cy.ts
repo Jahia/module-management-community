@@ -257,11 +257,11 @@ describe('Module Management Community — keyboard and screen reader', () => {
 
             openMenu('more-actions-menu').should('have.attr', 'aria-label', 'More actions');
             focusIsOnItem('more-actions-menu', 0);
-            cy.focused().should('have.attr', 'data-testid', 'update-all-btn');
+            cy.focused().should('have.attr', 'data-testid', 'update-options-btn');
 
             press('{downArrow}');
             focusIsOnItem('more-actions-menu', 1);
-            cy.focused().should('have.attr', 'data-testid', 'update-options-btn');
+            cy.focused().should('have.attr', 'data-testid', 'auto-refresh-toggle');
             press('{end}');
             focusIsOnItem('more-actions-menu', -1);
             press('{home}');
@@ -291,7 +291,6 @@ describe('Module Management Community — keyboard and screen reader', () => {
             cy.get('[data-testid="more-actions-btn"]').focus();
             activateFocusedButton();
             focusIsOnItem('more-actions-menu', 0);
-            press('{downArrow}');
             cy.focused().should('have.attr', 'data-testid', 'update-options-btn');
             press('{enter}');
 
@@ -994,7 +993,6 @@ describe('Module Management Community — keyboard and screen reader', () => {
         });
 
         const updateAll = () => {
-            cy.get('[data-testid="more-actions-btn"]').click();
             cy.get('[data-testid="update-all-btn"]').click();
             cy.wait('@updateModules');
         };

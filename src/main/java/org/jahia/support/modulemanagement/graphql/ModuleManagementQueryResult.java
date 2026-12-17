@@ -27,8 +27,10 @@ public class ModuleManagementQueryResult {
     @GraphQLField
     @GraphQLName("availableUpdates")
     @GraphQLDescription("Return a list of modules that have updates available")
-    public Set<String> getAvailableUpdates(@GraphQLName("filters") List<String> filters) throws IOException {
-        return getModuleManagementCommunityService().listAvailableUpdates(true, filters, false);
+    public Set<String> getAvailableUpdates(@GraphQLName("filters") List<String> filters,
+                                           @GraphQLName("force") @GraphQLDescription("Read the store index again and check now, instead of the result of the last two hours")
+                                           @GraphQLDefaultValue(GqlUtils.SupplierFalse.class) boolean force) throws IOException {
+        return getModuleManagementCommunityService().listAvailableUpdates(true, filters, force);
     }
 
     private ModuleManagementCommunityService getModuleManagementCommunityService() {
@@ -53,6 +55,13 @@ public class ModuleManagementQueryResult {
     public String getLastUpdateTime() {
         java.time.Instant lastUpdateTime = getModuleManagementCommunityService().getLastUpdateTime();
         return lastUpdateTime != null ? lastUpdateTime.toString() : null;
+    }
+
+    @GraphQLField
+    @GraphQLName("storeUnreachable")
+    @GraphQLDescription("Return true when the last forced check could not reach the store: the updates come from the store index of an earlier read, and lastUpdateTime is the time of the previous check")
+    public boolean isStoreUnreachable() {
+        return getModuleManagementCommunityService().isStoreUnreachable();
     }
 
 

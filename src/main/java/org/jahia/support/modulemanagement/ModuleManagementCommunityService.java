@@ -81,6 +81,12 @@ public interface ModuleManagementCommunityService {
 
     Instant getLastUpdateTime();
 
+    /**
+     * @return true when the last forced check could not read the store index: its updates come from the index of an
+     * earlier read, and {@link #getLastUpdateTime} is the time of the check before it
+     */
+    boolean isStoreUnreachable();
+
     Bundle getBundleById(long bundleId);
 
     Map<String, Boolean> getSitesDeployment(Bundle bundle) throws RepositoryException;
@@ -173,7 +179,7 @@ public interface ModuleManagementCommunityService {
     /**
      * Refresh the in-memory store module index by fetching the latest module list from
      * {@code https://store.jahia.com/…/modules-repository.moduleList.json}.
-     * Falls back to the bundled classpath copy if the URL is unreachable.
+     * If the URL is unreachable, keeps the current index, or loads the bundled classpath copy when none was read yet.
      * Invalidates the {@link #listAvailableUpdates} cache so the next call recomputes
      * against the fresh index.
      */

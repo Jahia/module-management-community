@@ -4,7 +4,6 @@ import gql from 'graphql-tag';
 import {useTranslation} from 'react-i18next';
 import {useNotifications} from '@jahia/react-material';
 import {Banner, Button, DataTable, EmptyData, Header, Help, LayoutContent, Paper} from '@jahia/moonstone';
-import dayjs from 'dayjs';
 import styles from './ModuleManagementCommunityApp.scss';
 import {getComparator, resolveAllDependentModules} from '../utils/moduleUtils';
 import {buildModuleFilter, BUNDLE_TYPES, DEFAULT_FILTERS, isDefaultFilters, toStateName} from '../utils/moduleFilters';
@@ -31,8 +30,8 @@ const INSTALLED_MODULES_QUERY = gql`query InstalledModules {
     admin { modulesManagement { installedModules installedBundleTypes storeStatuses clustered } }
 }`;
 
-const AVAILABLE_UPDATES_QUERY = gql`query AvailableUpdates {
-    admin { modulesManagement { availableUpdates lastUpdateTime } }
+const AVAILABLE_UPDATES_QUERY = gql`query AvailableUpdates($force: Boolean) {
+    admin { modulesManagement { availableUpdates(force: $force) lastUpdateTime storeUnreachable } }
 }`;
 
 const UPDATE_MODULES_MUTATION = gql`mutation (
@@ -82,7 +81,8 @@ const ModuleManagementCommunityApp = () => {
 
     const [sortBy, setSortBy] = useState('name');
     const [sortDirection, setSortDirection] = useState('ascending');
-    const [filters, setFilters] = useState(DEFAULT_FILTERS);
+    // "Show updates only" is kept in the preferences, so it outlives a reload.
+    const [filters, setFilters] = useState(() => ({...DEFAULT_FILTERS, updatesOnly: Boolean(preferences.updatesOnly)}));
     const [dependentUpdates, setDependentUpdates] = useState({});
     const [currentPage, setCurrentPage] = useState(1);
     const [itemsPerPage, setItemsPerPage] = useState(DEFAULT_ITEMS_PER_PAGE);
@@ -91,6 +91,7 @@ const ModuleManagementCommunityApp = () => {
     const [isGenerateScriptOpen, setIsGenerateScriptOpen] = useState(false);
     const [isInstallFromStoreOpen, setIsInstallFromStoreOpen] = useState(false);
     const [dryRunResult, setDryRunResult] = useState(null);
+    const [isCheckingUpdates, setIsCheckingUpdates] = useState(false);
 
     // ── Queries ────────────────────────────────────────────────────────────────
 
@@ -105,6 +106,7 @@ const ModuleManagementCommunityApp = () => {
     });
 
     const {data: updatesData, error: updatesError, loading: updatesLoading, refetch: refetchUpdates} = useQuery(AVAILABLE_UPDATES_QUERY, {
+        variables: {force: false},
         fetchPolicy: 'cache-and-network',
         notifyOnNetworkStatusChange: true
     });
@@ -122,7 +124,7 @@ const ModuleManagementCommunityApp = () => {
     const modulesManagement = installedData?.admin?.modulesManagement;
     const isClustered = Boolean(modulesManagement?.clustered);
     const lastUpdateTime = updatesData?.admin?.modulesManagement?.lastUpdateTime;
-    const lastUpdate = lastUpdateTime ? dayjs(lastUpdateTime).format('DD/MM/YYYY HH:mm') : undefined;
+    const storeUnreachable = Boolean(updatesData?.admin?.modulesManagement?.storeUnreachable);
 
     const updates = useMemo(() => (updatesData?.admin?.modulesManagement?.availableUpdates || [])
         .map(parseEntry)
@@ -217,20 +219,31 @@ const ModuleManagementCommunityApp = () => {
 
     // ── Handlers ───────────────────────────────────────────────────────────────
 
+    const rememberUpdatesOnly = updatesOnly => {
+        if (Boolean(preferences.updatesOnly) !== updatesOnly) {
+            setPreferences({...preferences, updatesOnly});
+        }
+    };
+
     const changeFilter = (key, value) => {
         setFilters(old => ({...old, [key]: value}));
         setCurrentPage(1);
+        if (key === 'updatesOnly') {
+            rememberUpdatesOnly(value);
+        }
     };
 
     const clearFilters = () => {
         setFilters(DEFAULT_FILTERS);
         setCurrentPage(1);
+        rememberUpdatesOnly(false);
     };
 
     // The summary counts every installed module, of every type, so its button drops the other filters to show each one it counted.
     const showJump = jump => {
         setFilters({...DEFAULT_FILTERS, types: BUNDLE_TYPES, jumps: [jump]});
         setCurrentPage(1);
+        rememberUpdatesOnly(false);
     };
 
     const changeSort = useCallback((key, direction) => {
@@ -256,6 +269,36 @@ const ModuleManagementCommunityApp = () => {
 
     // Every row reads its bundle from the cache, so a refresh asks Apollo to reload the rows on screen too.
     const refreshRows = useCallback(() => client.refetchQueries({include: [BUNDLE_ROW_QUERY]}), [client]);
+
+    // The server keeps the result of a forced check, so the page's own query reads it next, and the table keeps its rows.
+    const checkUpdatesNow = useCallback(async () => {
+        await client.query({query: AVAILABLE_UPDATES_QUERY, variables: {force: true}, fetchPolicy: 'no-cache'});
+        const {data} = await refetchUpdates();
+        return data;
+    }, [client, refetchUpdates]);
+
+    // Refresh asks the server to read the store again, instead of its check of the last two hours.
+    const handleRefresh = async () => {
+        notify(t('label.fetchUpdates'), ['closeButton', 'closeAfter5s']);
+        setIsCheckingUpdates(true);
+        try {
+            const [, data] = await Promise.all([refreshAllModules(), checkUpdatesNow(), refreshRows()]);
+            const count = data?.admin?.modulesManagement?.availableUpdates?.length ?? 0;
+            if (data?.admin?.modulesManagement?.storeUnreachable) {
+                // The server kept the store index and the time of the previous check
+                const message = t('label.fetchUpdatesStoreUnreachable', {count});
+                notify(message, ['closeButton', 'closeAfter5s']);
+                announce(message);
+            } else {
+                announce(t('label.fetchUpdatesDone', {count}));
+            }
+        } catch (e) {
+            console.error('Error checking the updates:', e);
+            notify(t('label.fetchUpdatesError'), ['closeButton', 'closeAfter5s']);
+        } finally {
+            setIsCheckingUpdates(false);
+        }
+    };
 
     const refreshAll = useCallback(async () => {
         try {
@@ -366,7 +409,7 @@ const ModuleManagementCommunityApp = () => {
     // ── Render ─────────────────────────────────────────────────────────────────
 
     const error = installedError || updatesError;
-    const isLoading = installedLoading || updatesLoading;
+    const isLoading = installedLoading || updatesLoading || isCheckingUpdates;
 
     let content;
     if (error) {
@@ -437,13 +480,11 @@ const ModuleManagementCommunityApp = () => {
                                 isFiltered={isFiltered}
                                 isClustered={isClustered}
                                 hasUpdates={updates.length > 0}
-                                lastUpdate={lastUpdate}
+                                lastUpdateTime={lastUpdateTime}
+                                storeUnreachable={storeUnreachable}
                                 preferences={preferences}
                                 onPreferencesChange={setPreferences}
-                                onRefresh={() => {
-                                    notify(t('label.fetchUpdates'), ['closeButton', 'closeAfter5s']);
-                                    refreshAll();
-                                }}
+                                onRefresh={handleRefresh}
                                 onClearFilters={clearFilters}
                                 onUpload={() => setIsUploadOpen(true)}
                                 onInstallFromStore={() => setIsInstallFromStoreOpen(true)}
@@ -460,7 +501,7 @@ const ModuleManagementCommunityApp = () => {
                 {/* The admin shell holds the main landmark, so the table area is a named region inside it. */}
                 <section className={styles.tableArea} aria-labelledby={TABLE_HEADING_ID}>
                     <h2 id={TABLE_HEADING_ID} className={styles.srOnly}>{t('label.table.title')}</h2>
-                    {updatesData && !error && <UpdateSummary modules={modules} lastUpdate={lastUpdate} onShowJump={showJump}/>}
+                    {updatesData && !error && <UpdateSummary modules={modules} lastUpdate={lastUpdateTime} onShowJump={showJump}/>}
                     <ModuleFilters filters={filters} states={states} supports={supports} hasUpdates={updates.length > 0} onChange={changeFilter}/>
                     {content}
                 </section>

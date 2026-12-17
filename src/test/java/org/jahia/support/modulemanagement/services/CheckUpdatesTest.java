@@ -5,8 +5,13 @@ import org.junit.Test;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.Map;
@@ -25,6 +30,9 @@ import static org.junit.Assert.assertTrue;
 public class CheckUpdatesTest {
 
     private static final String PLAIN_BUNDLE_UPDATE = "org.example.plain/1.0.0 : 1.1.0";
+    /** A store index of one module, which no other index of the test holds. */
+    private static final String ONE_MODULE_STORE_INDEX = "[{\"modules\": [{\"jcrprimarytype\": \"jnt:forgeModule\","
+            + " \"name\": \"only-in-the-last-read\", \"groupId\": \"org.example\", \"versions\": [{\"version\": \"2.0.0\"}]}]}]";
 
     /**
      * A server whose settings and Maven check the test sets: Maven finds one update of a plain bundle.
@@ -32,7 +40,26 @@ public class CheckUpdatesTest {
     private static class TestServer extends ModuleManagementCommunityServiceImpl {
         String refusal;
         int mavenChecks;
+        int storeIndexReads;
+        int checks;
         boolean mavenAvailable = true;
+        // The store index of the module stands for the one of the store, with no network call; null: the store does not answer.
+        String storeJson;
+
+        @Override
+        String fetchStoreIndexJson() throws IOException {
+            storeIndexReads++;
+            if (storeJson == null) {
+                throw new IOException("connect timed out");
+            }
+            return storeJson;
+        }
+
+        @Override
+        Map<String, String> checkUpdates(boolean jahiaOnly) {
+            checks++;
+            return super.checkUpdates(jahiaOnly);
+        }
 
         @Override
         String refusalToCheck() {
@@ -64,6 +91,10 @@ public class CheckUpdatesTest {
                 new Class<?>[]{BundleContext.class},
                 (proxy, method, args) -> "getBundles".equals(method.getName()) ? new Bundle[0] : null);
         field("bundleContext").set(service, noBundles);
+        try (InputStream in = getClass().getClassLoader().getResourceAsStream("modules-repository.moduleList.json")) {
+            assertNotNull(in);
+            service.storeJson = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
     }
 
     @Test
@@ -152,6 +183,106 @@ public class CheckUpdatesTest {
         Set<String> updates = service.listAvailableUpdates(false, null, false);
         assertEquals(2, service.mavenChecks);
         assertTrue(updates.contains(PLAIN_BUNDLE_UPDATE));
+    }
+
+    @Test
+    public void aCallThatIsNotForcedTakesTheCheckOfTheLastTwoHours() throws Exception {
+        service.loadBundledStoreIndex();
+        service.listAvailableUpdates(true, null, false);
+        Instant checkedAt = service.getLastUpdateTime();
+
+        service.listAvailableUpdates(true, null, false);
+        assertEquals(1, service.checks);
+        assertEquals(0, service.storeIndexReads);
+        assertEquals(checkedAt, service.getLastUpdateTime());
+    }
+
+    @Test
+    public void aForcedCallReadsTheStoreIndexAgainAndChecksDespiteTheCache() throws Exception {
+        service.loadBundledStoreIndex();
+        service.listAvailableUpdates(true, null, false);
+        Instant checkedAt = service.getLastUpdateTime();
+
+        service.listAvailableUpdates(true, null, true);
+        assertEquals(2, service.checks);
+        assertEquals(1, service.storeIndexReads);
+        assertFalse(service.getLastUpdateTime().isBefore(checkedAt));
+    }
+
+    @Test
+    public void aForcedCallOnAServerThatChecksNothingReadsNoStoreIndex() throws Exception {
+        service.refusal = "read-only mode";
+        assertTrue(service.listAvailableUpdates(true, null, true).isEmpty());
+        assertEquals(0, service.storeIndexReads);
+        assertEquals(0, service.checks);
+    }
+
+    @Test
+    public void aForcedCallWithTheStoreUnreachableKeepsTheIndexAndTheTimeOfThePreviousCheck() throws Exception {
+        service.storeJson = ONE_MODULE_STORE_INDEX;
+        service.listAvailableUpdates(true, null, true);
+        Instant checkedAt = service.getLastUpdateTime();
+        assertNotNull(checkedAt);
+        assertFalse(service.isStoreUnreachable());
+        Thread.sleep(5);
+
+        service.storeJson = null;
+        service.listAvailableUpdates(true, null, true);
+        assertEquals(2, service.storeIndexReads);
+        assertEquals("the index of the last read, not the bundled one",
+                Collections.singleton("only-in-the-last-read"), storeIndex().keySet());
+        assertEquals(checkedAt, service.getLastUpdateTime());
+        assertTrue(service.isStoreUnreachable());
+    }
+
+    @Test
+    public void theCheckOfAFailedStoreReadAnswersTheNextCallsWhateverItsAge() throws Exception {
+        service.storeJson = ONE_MODULE_STORE_INDEX;
+        service.listAvailableUpdates(true, null, true);
+        Instant threeHoursAgo = Instant.now().minus(Duration.ofHours(3));
+        setSnapshot(Collections.emptyMap(), threeHoursAgo);
+
+        service.storeJson = null;
+        service.listAvailableUpdates(true, null, true);
+        service.listAvailableUpdates(true, null, false);
+        assertEquals("the call that is not forced takes the check of the failed read", threeHoursAgo, service.getLastUpdateTime());
+        assertTrue(service.isStoreUnreachable());
+    }
+
+    @Test
+    public void aForcedCallThatReachesTheStoreAgainChecksNow() throws Exception {
+        service.storeJson = ONE_MODULE_STORE_INDEX;
+        service.listAvailableUpdates(true, null, true);
+        service.storeJson = null;
+        service.listAvailableUpdates(true, null, true);
+        Instant checkedAt = service.getLastUpdateTime();
+        Thread.sleep(5);
+
+        service.storeJson = ONE_MODULE_STORE_INDEX;
+        service.listAvailableUpdates(true, null, true);
+        assertFalse(service.isStoreUnreachable());
+        assertTrue(service.getLastUpdateTime().isAfter(checkedAt));
+    }
+
+    @Test
+    public void aFailedStoreReadWithNoIndexYetLoadsTheBundledIndex() throws Exception {
+        service.storeJson = null;
+        service.refreshStoreIndex();
+        assertTrue(storeIndex().size() > 1);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> storeIndex() throws Exception {
+        return ((AtomicReference<Map<String, Object>>) field("storeModuleIndex").get(service)).get();
+    }
+
+    @SuppressWarnings("unchecked")
+    private void setSnapshot(Map<String, String> updates, Instant checkedAt) throws Exception {
+        AtomicReference<Object> reference = (AtomicReference<Object>) field("updatesSnapshot").get(service);
+        Constructor<?> constructor = reference.get().getClass()
+                .getDeclaredConstructor(Map.class, Instant.class, boolean.class, boolean.class);
+        constructor.setAccessible(true);
+        reference.set(constructor.newInstance(updates, checkedAt, false, false));
     }
 
     @SuppressWarnings("unchecked")
