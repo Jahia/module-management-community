@@ -323,6 +323,7 @@ describe('Module Management Community — updates toolbar', () => {
                     if (!result?.data) {
                         return;
                     }
+
                     if (forced) {
                         result.data.admin.modulesManagement.lastUpdateTime = previousCheck;
                         result.data.admin.modulesManagement.storeUnreachable = true;
@@ -399,6 +400,7 @@ describe('Module Management Community — updates toolbar', () => {
                 req.reply(Array.isArray(req.body) ? operations.map((_, i) => (i === update ? result : {errors: [{message: 'Not sent by the test'}]})) : result);
                 return;
             }
+
             const index = operations.findIndex(operation => operation?.operationName === 'AvailableUpdates');
             if (index >= 0) {
                 req.alias = 'AvailableUpdatesResult';
@@ -512,8 +514,6 @@ describe('Module Management Community — updates toolbar', () => {
         });
         query(false).then(cached => {
             query(false).should('equal', cached);
-            // The time has a resolution of a millisecond or finer
-            cy.wait(5);
             query(true).then(forced => expect(Date.parse(forced)).to.be.greaterThan(Date.parse(cached)));
         });
     });

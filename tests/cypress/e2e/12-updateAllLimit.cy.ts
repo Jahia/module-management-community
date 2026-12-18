@@ -56,7 +56,8 @@ describe('Module Management Community — Update all above the update limit', ()
     const updateAll = (auth: Auth, force: boolean, dryRun = true) => graphql(auth,
         `mutation ($force: Boolean, $dryRun: Boolean) { admin { modulesManagement {
             updateModules(jahiaOnly: true, dryRun: $dryRun, forceUpdateAll: $force) { modules limitWarning }
-        } } }`, {force, dryRun});
+        } } }`,
+        {force, dryRun});
 
     const switchToLiveMode = () => {
         openMoreActionsMenu();

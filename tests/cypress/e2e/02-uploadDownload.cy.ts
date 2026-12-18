@@ -665,7 +665,8 @@ describe('Upload / Download module functionality', () => {
             openResultDialog();
             cy.get('[data-testid="dryrun-result-dialog"]').within(() => {
                 cy.contains('YAML').should('be.visible');
-                cy.get('pre').scrollIntoView().should('exist').and('not.be.empty');
+                cy.get('pre').scrollIntoView();
+                cy.get('pre').should('exist').and('not.be.empty');
             });
         });
 

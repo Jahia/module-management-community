@@ -101,7 +101,8 @@ describe('Module Management Community — rows and dialogs', () => {
             cy.get('[data-testid="reimport-confirm-ok"]').click();
             cy.wait('@importModule');
             cy.contains(`${detailsDialog} [role="status"]`, 'Stubbed system reimport').should('be.visible');
-            cy.get(`${detailsDialog} button[aria-label="Dismiss message"]`).focus().click();
+            cy.get(`${detailsDialog} button[aria-label="Dismiss message"]`).focus();
+            cy.get(`${detailsDialog} button[aria-label="Dismiss message"]`).click();
             cy.contains(`${detailsDialog} [role="status"]`, 'Stubbed system reimport').should('not.exist');
             focusIsOn(reimportButton, 'Force reimport content');
         });

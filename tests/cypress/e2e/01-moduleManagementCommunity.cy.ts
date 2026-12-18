@@ -552,7 +552,8 @@ describe('Module Management Community', () => {
         it('popover shows "Settings are saved automatically" notice', () => {
             openUpdateOptions();
             // The preset descriptions are visible text, so the dialog body can scroll on a 768 px high screen.
-            cy.contains('Settings are saved automatically').scrollIntoView().should('be.visible');
+            cy.contains('Settings are saved automatically').scrollIntoView();
+            cy.contains('Settings are saved automatically').should('be.visible');
         });
 
         it('the Update all button says "dry run" by default', () => {
