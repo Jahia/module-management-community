@@ -114,7 +114,7 @@ public class LocalBundleInstallerTest {
         operations.preinstall("1.0.0");
         File jar = bundle("1.1.0");
 
-        SnapshotBundleInstaller.Result result = installer.installUpload(jar);
+        SnapshotBundleInstaller.Result result = installer.installUpload(jar, false);
 
         assertEquals(1, result.getDeployed());
         assertEquals(Arrays.asList("install " + jar.getName(), "start " + jar.getName(),
@@ -126,7 +126,7 @@ public class LocalBundleInstallerTest {
     public void uploadOfAnInstalledReleaseInstallsNothing() throws IOException {
         operations.preinstall("1.0.0");
 
-        SnapshotBundleInstaller.Result result = installer.installUpload(bundle("1.0.0"));
+        SnapshotBundleInstaller.Result result = installer.installUpload(bundle("1.0.0"), false);
 
         assertEquals(0, result.getDeployed());
         assertEquals(1, result.getSkipped());
@@ -137,9 +137,32 @@ public class LocalBundleInstallerTest {
     public void uploadOfAnOlderVersionInstallsNothing() throws IOException {
         operations.preinstall("2.0.0");
 
-        SnapshotBundleInstaller.Result result = installer.installUpload(bundle("1.0.0"));
+        SnapshotBundleInstaller.Result result = installer.installUpload(bundle("1.0.0"), false);
 
         assertEquals(0, result.getDeployed());
+        assertTrue(operations.calls.isEmpty());
+    }
+
+    @Test
+    public void forcedUploadOfAnInstalledReleaseReinstallsIt() throws IOException {
+        operations.preinstall("1.0.0");
+        File jar = bundle("1.0.0");
+
+        SnapshotBundleInstaller.Result result = installer.installUpload(jar, true);
+
+        assertEquals(1, result.getDeployed());
+        assertEquals(0, result.getSkipped());
+        assertEquals(Arrays.asList("install " + jar.getName(), "start " + jar.getName()), operations.calls);
+    }
+
+    @Test
+    public void forcedUploadOfAnOlderVersionInstallsNothing() throws IOException {
+        operations.preinstall("2.0.0");
+
+        SnapshotBundleInstaller.Result result = installer.installUpload(bundle("1.0.0"), true);
+
+        assertEquals(0, result.getDeployed());
+        assertEquals(1, result.getSkipped());
         assertTrue(operations.calls.isEmpty());
     }
 
@@ -148,7 +171,7 @@ public class LocalBundleInstallerTest {
         File jar = bundle("1.0.0");
         operations.refuseInstall = true;
 
-        assertFails(() -> installer.installUpload(jar));
+        assertFails(() -> installer.installUpload(jar, false));
         assertTrue(operations.calls.isEmpty());
     }
 
@@ -177,7 +200,7 @@ public class LocalBundleInstallerTest {
     public void missingFileAnswersAnError() {
         File absent = new File(tmp.getRoot(), "absent.jar");
 
-        assertFails(() -> installer.installUpload(absent));
+        assertFails(() -> installer.installUpload(absent, false));
         assertTrue(operations.calls.isEmpty());
     }
 
@@ -193,7 +216,7 @@ public class LocalBundleInstallerTest {
         File tgz = tmp.newFile("module-upload-1.tgz");
         // The JavaScript modules engine registers the js: scheme inside Jahia. A plain JVM has no
         // handler for it, so opening the package answers an error and nothing is installed.
-        assertFails(() -> installer.installUpload(tgz));
+        assertFails(() -> installer.installUpload(tgz, false));
         assertTrue(operations.calls.isEmpty());
     }
 }

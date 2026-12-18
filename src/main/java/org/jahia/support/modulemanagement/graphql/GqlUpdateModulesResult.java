@@ -52,6 +52,13 @@ public class GqlUpdateModulesResult {
         return reasons(result.getUnchecked());
     }
 
+    @GraphQLField
+    @GraphQLName("limitWarning")
+    @GraphQLDescription("Set when a dry run found more modules to update than the limit maxModulesToUpdate: the real run will be refused unless the limit is raised or a super administrator forces it")
+    public String getLimitWarning() {
+        return result.getLimitWarning();
+    }
+
     private static List<GqlModuleUpdateReason> reasons(Map<String, String> reasons) {
         return reasons.entrySet().stream()
                 .map(e -> new GqlModuleUpdateReason(e.getKey(), e.getValue()))

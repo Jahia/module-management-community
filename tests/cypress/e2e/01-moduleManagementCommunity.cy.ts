@@ -288,10 +288,22 @@ describe('Module Management Community', () => {
             });
         });
 
-        it('renders the row actions that show on hover, with their labels', () => {
+        it('renders the row actions with their labels', () => {
             cy.contains('tr', testBundle).within(() => {
                 cy.get('[data-testid="row-hover-actions"] [aria-label="Show details"]').should('exist');
                 cy.get('[data-testid="row-hover-actions"] [aria-label="Refresh bundle"]').should('exist');
+            });
+        });
+
+        it('shows the row action icons with no hover and no focus in the row', () => {
+            cy.document().then(doc => (doc.activeElement as HTMLElement)?.blur());
+            cy.contains('tr', testBundle).find('[data-testid="row-action-details"]').should($button => {
+                // Cypress moves no real pointer, so a :hover rule never applies here
+                let element = $button[0];
+                while (element) {
+                    expect(element.ownerDocument.defaultView.getComputedStyle(element).opacity, element.className).to.equal('1');
+                    element = element.parentElement;
+                }
             });
         });
 
@@ -540,30 +552,28 @@ describe('Module Management Community', () => {
         it('popover shows "Settings are saved automatically" notice', () => {
             openUpdateOptions();
             // The preset descriptions are visible text, so the dialog body can scroll on a 768 px high screen.
-            cy.contains('Settings are saved automatically').scrollIntoView().should('be.visible');
+            cy.contains('Settings are saved automatically').scrollIntoView();
+            cy.contains('Settings are saved automatically').should('be.visible');
         });
 
-        it('the Update all item shows "(DRY)" by default', () => {
-            openMoreActionsMenu();
-            cy.get('[data-testid="update-all-btn"]').should('contain.text', '(DRY)');
+        it('the Update all button says "dry run" by default', () => {
+            cy.get('[data-testid="update-all-btn"]').should('contain.text', 'Update all (dry run)');
         });
 
-        it('clicking "Apply now" preset switches Update all to "(LIVE)" mode', () => {
+        it('clicking "Apply now" preset switches Update all to live mode', () => {
             openUpdateOptions();
             cy.contains('Apply now').click();
             cy.get('body').type('{esc}');
-            openMoreActionsMenu();
-            cy.get('[data-testid="update-all-btn"]').should('contain.text', '(LIVE)');
+            cy.get('[data-testid="update-all-btn"]').should('contain.text', 'Update all now');
         });
 
-        it('clicking "Safe (dry run)" preset restores "(DRY)" mode', () => {
+        it('clicking "Safe (dry run)" preset restores dry run mode', () => {
             // Open popover, click Apply now (LIVE), then click Safe (dry run) — popover stays open
             openUpdateOptions();
             cy.contains('Apply now').click();
             cy.contains('Safe (dry run)').click();
             cy.get('body').type('{esc}');
-            openMoreActionsMenu();
-            cy.get('[data-testid="update-all-btn"]').should('contain.text', '(DRY)');
+            cy.get('[data-testid="update-all-btn"]').should('contain.text', 'Update all (dry run)');
         });
     });
 
@@ -578,9 +588,8 @@ describe('Module Management Community', () => {
             cy.get('[data-testid="more-actions-btn"]').should('be.visible');
         });
 
-        it('menu contains the Update all, update options and auto refresh items', () => {
+        it('menu contains the update options and auto refresh items', () => {
             openMoreActionsMenu();
-            cy.get('[data-testid="update-all-btn"]').should('be.visible');
             cy.get('[data-testid="update-options-btn"]').should('be.visible');
             cy.get('[data-testid="auto-refresh-toggle"]').should('be.visible');
         });

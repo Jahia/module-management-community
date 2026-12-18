@@ -25,6 +25,8 @@ import {
 import * as PropTypes from 'prop-types';
 import {stateLabel, stateTone, typeLabel} from '../utils/moduleStates';
 import styles from './BundleDetails.scss';
+import menuStyles from './menu/menus.scss';
+import {focusLater} from './dialogFocus';
 import Mermaid from './Mermaid';
 import BundleInfo from './BundleInfo';
 import UnresolvedRequirementsTab from './UnresolvedRequirementsTab';
@@ -51,6 +53,23 @@ const logGraphError = error => console.error('Error rendering the dependency gra
 
 export const BUNDLE_DETAILS_TITLE_ID = 'bundle-details-title';
 export const BUNDLE_DETAILS_CLOSE_ID = 'bundle-details-close';
+const REIMPORT_BUTTON_ID = 'bundle-details-reimport';
+const REIMPORT_HINT_ID = 'bundle-details-reimport-hint';
+const REIMPORT_CONFIRM_TITLE_ID = 'bundle-details-reimport-confirm-title';
+const REIMPORT_CONFIRM_DESC_ID = 'bundle-details-reimport-confirm-desc';
+const REIMPORT_CONFIRM_CANCEL_ID = 'bundle-details-reimport-confirm-cancel';
+// The Jahia module types whose content the reimport can deploy again
+const REIMPORT_TYPES = ['module', 'templatesSet', 'system'];
+
+// The Moonstone Button forwards no ref, so the focus targets are found by id
+const focusById = id => focusLater(() => document.getElementById(id));
+
+// The title is not focusable: it takes focus for a moment when the control that held it leaves
+const focusTitle = () => focusLater(() => {
+    const title = document.getElementById(BUNDLE_DETAILS_TITLE_ID);
+    title?.setAttribute('tabindex', '-1');
+    return title;
+});
 
 /**
  * The result of a reimport or of a version install. It stays until the user dismisses it or starts another action.
@@ -112,6 +131,8 @@ const BundleDetails = ({bundle: initialBundle, close, refetch}) => {
     // Tracks pending install for the downgrade confirmation dialog.
     // Shape: null | { source: 'store', version } | { source: 'jcr', version, jcrPath }
     const [confirmInstall, setConfirmInstall] = useState(null);
+    // A system module holds core content, so its reimport asks first, inline in this dialog
+    const [confirmReimport, setConfirmReimport] = useState(false);
 
     useEffect(() => {
         setBundle(initialBundle);
@@ -161,6 +182,20 @@ const BundleDetails = ({bundle: initialBundle, close, refetch}) => {
             setImportResult({success: false, message: t('label.importModule.error')});
             console.error('Error force-importing module:', error);
         }
+    };
+
+    const handleReimportClick = () => {
+        if (bundle.type === 'system') {
+            setConfirmReimport(true);
+            focusById(REIMPORT_CONFIRM_CANCEL_ID);
+        } else {
+            handleForceImport();
+        }
+    };
+
+    const closeReimportConfirm = () => {
+        setConfirmReimport(false);
+        focusById(REIMPORT_BUTTON_ID);
     };
 
     /**
@@ -266,19 +301,61 @@ const BundleDetails = ({bundle: initialBundle, close, refetch}) => {
                             icon={<Reload/>}
                             label={t('label.refresh')}
                             onClick={() => refetch()}/>
-                    {(bundle.type === 'module' || bundle.type === 'templatesSet') && (
-                        <Button variant="ghost"
-                                size="default"
-                                color="default"
-                                icon={<CloudUpload/>}
-                                label={t('label.importModule.button')}
-                                title={t('label.importModule.tooltip')}
-                                onClick={handleForceImport}/>
+                    {REIMPORT_TYPES.includes(bundle.type) && (
+                        <>
+                            <Button id={REIMPORT_BUTTON_ID}
+                                    variant="ghost"
+                                    size="default"
+                                    color="default"
+                                    icon={<CloudUpload/>}
+                                    label={t('label.importModule.button')}
+                                    title={t('label.importModule.tooltip')}
+                                    aria-describedby={REIMPORT_HINT_ID}
+                                    onClick={handleReimportClick}/>
+                            <span id={REIMPORT_HINT_ID} className={styles.srOnly}>{t('label.importModule.tooltip')}</span>
+                        </>
                     )}
                 </div>
             </header>
 
-            <ResultMessage result={importResult} onDismiss={() => setImportResult(null)}/>
+            {confirmReimport && (
+                <div role="alertdialog"
+                     aria-labelledby={REIMPORT_CONFIRM_TITLE_ID}
+                     aria-describedby={REIMPORT_CONFIRM_DESC_ID}
+                     className={styles.reimportConfirm}
+                     data-testid="reimport-confirm"
+                >
+                    <Typography id={REIMPORT_CONFIRM_TITLE_ID} variant="subheading" weight="semiBold" component="h3">
+                        {t('label.importModule.confirm.title', {name: bundleDisplayName, interpolation: {escapeValue: false}})}
+                    </Typography>
+                    <Typography id={REIMPORT_CONFIRM_DESC_ID} variant="body">
+                        {t('label.importModule.confirm.system')}
+                    </Typography>
+                    <div className={styles.reimportConfirmActions}>
+                        <Button id={REIMPORT_CONFIRM_CANCEL_ID}
+                                variant="ghost"
+                                size="default"
+                                label={t('label.cancel')}
+                                onClick={closeReimportConfirm}/>
+                        <Button variant="default"
+                                size="default"
+                                color="danger"
+                                className={menuStyles.dangerButton}
+                                label={t('label.importModule.button')}
+                                data-testid="reimport-confirm-ok"
+                                onClick={() => {
+                                    closeReimportConfirm();
+                                    handleForceImport();
+                                }}/>
+                    </div>
+                </div>
+            )}
+
+            <ResultMessage result={importResult}
+                           onDismiss={() => {
+                               setImportResult(null);
+                               focusById(REIMPORT_BUTTON_ID);
+                           }}/>
 
             <Separator variant="horizontal" spacing="none"/>
 
@@ -417,7 +494,11 @@ const BundleDetails = ({bundle: initialBundle, close, refetch}) => {
 
                     return (
                         <div className={styles.versionsTab}>
-                            <ResultMessage result={installVersionResult} onDismiss={() => setInstallVersionResult(null)}/>
+                            <ResultMessage result={installVersionResult}
+                                           onDismiss={() => {
+                                               setInstallVersionResult(null);
+                                               focusTitle();
+                                           }}/>
 
                             {/* ── Store catalogue versions ── */}
                             {bundle.storeVersions?.length > 0 && (

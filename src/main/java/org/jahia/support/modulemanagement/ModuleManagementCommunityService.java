@@ -17,12 +17,13 @@ public interface ModuleManagementCommunityService {
     /**
      * Deploy an uploaded module JAR to the OSGi framework via the provisioning manager.
      *
-     * @param fileStream the input stream of the JAR file
-     * @param fileName   the original file name (used for logging and validation)
-     * @return a human-readable result message
+     * @param fileStream  the input stream of the JAR file
+     * @param fileName    the original file name (used for logging and validation)
+     * @param forceUpdate reinstall the module even when the same release is already installed
+     * @return the result message, and whether the upload was skipped
      * @throws IOException if validation or deployment fails
      */
-    String deployUploadedModule(InputStream fileStream, String fileName) throws IOException;
+    DeploymentOutcome deployUploadedModule(InputStream fileStream, String fileName, boolean forceUpdate) throws IOException;
 
     /**
      * Execute an uploaded provisioning YAML script directly via the provisioning manager.
@@ -64,12 +65,19 @@ public interface ModuleManagementCommunityService {
      *
      * @param zipStream   stream of the uploaded ZIP file
      * @param archiveName original file name (used for logging)
-     * @return a human-readable summary message
+     * @param forceUpdate reinstall each bundle even when the same release is already installed
+     * @return the summary message, and whether every bundle was skipped
      * @throws IOException if extraction or execution fails
      */
-    String importModuleArchive(InputStream zipStream, String archiveName) throws IOException;
+    DeploymentOutcome importModuleArchive(InputStream zipStream, String archiveName, boolean forceUpdate) throws IOException;
 
     UpdateModulesResult updateModules(boolean jahiaOnly, boolean dryRun, List<String> filters, boolean autostart, boolean uninstallPrevious, boolean forceUpdateAll, boolean onStartup) throws IOException;
+
+    /**
+     * @return the most modules that one update updates without forceUpdateAll, the setting maxModulesToUpdate; 0
+     *         means no limit
+     */
+    int getMaxModulesToUpdate();
 
     Set<String> listAvailableUpdates(boolean jahiaOnly, List<String> filters, boolean forceUpdate) throws IOException;
 
@@ -78,6 +86,17 @@ public interface ModuleManagementCommunityService {
     Set<String> getInstalledModules() throws IOException;
 
     Instant getLastUpdateTime();
+
+    /**
+     * @return true when the last read of the store index failed: the updates come from the index of an
+     * earlier read, and {@link #getLastUpdateTime} is the time of the check before it
+     */
+    boolean isStoreUnreachable();
+
+    /**
+     * @return true when the store has been unreachable for more than 24 hours: no update is shown until it answers again
+     */
+    boolean isStoreUnreachableTooLong();
 
     Bundle getBundleById(long bundleId);
 
@@ -171,7 +190,7 @@ public interface ModuleManagementCommunityService {
     /**
      * Refresh the in-memory store module index by fetching the latest module list from
      * {@code https://store.jahia.com/…/modules-repository.moduleList.json}.
-     * Falls back to the bundled classpath copy if the URL is unreachable.
+     * If the URL is unreachable, keeps the current index, or loads the bundled classpath copy when none was read yet.
      * Invalidates the {@link #listAvailableUpdates} cache so the next call recomputes
      * against the fresh index.
      */
