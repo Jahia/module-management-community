@@ -11,7 +11,7 @@ import {useModulePreferences} from '../hooks/useModulePreferences';
 import {BUNDLE_ROW_QUERY} from '../hooks/useBundleRow';
 import {useDataTableA11y} from '../hooks/useDataTableA11y';
 import {useAnnounce} from './StatusAnnouncer';
-import {buildModuleColumns} from './moduleColumns';
+import {buildModuleColumns, ModuleColumnsContext} from './moduleColumns';
 import {ModulesActionBar} from './ModulesActionBar';
 import {ModuleFilters} from './filters/ModuleFilters';
 import {UpdateSummary} from './UpdateSummary';
@@ -428,16 +428,24 @@ const ModuleManagementCommunityApp = () => {
         }
     };
 
+    // The DataTable mounts every cell again when columns changes, so it depends on booleans and not on the lists of each poll.
+    const hasUpdates = updates.length > 0;
+    const hasSupport = supports.length > 0;
     const columns = useMemo(() => buildModuleColumns({
         t,
+        hasUpdates,
+        isClustered,
+        hasSupport,
+        sort: {sortBy, sortDirection, onSort: changeSort}
+    }), [t, hasUpdates, isClustered, hasSupport, sortBy, sortDirection, changeSort]);
+
+    const columnsContext = useMemo(() => ({
         updates,
         isClustered,
-        hasSupport: supports.length > 0,
-        sort: {sortBy, sortDirection, onSort: changeSort},
         refreshAllModules,
         onDependentUpdates: handleDependentUpdate,
         onUpdate: handleUpdateAll
-    }), [t, updates, isClustered, supports, sortBy, sortDirection, changeSort, refreshAllModules, handleDependentUpdate, handleUpdateAll]);
+    }), [updates, isClustered, refreshAllModules, handleDependentUpdate, handleUpdateAll]);
 
     // ── Render ─────────────────────────────────────────────────────────────────
 
@@ -458,33 +466,35 @@ const ModuleManagementCommunityApp = () => {
     } else {
         content = (
             <Paper ref={tableRef} hasPadding={false} className={styles.tableWrapper} aria-busy={isLoading} data-testid="modules-table">
-                <DataTable
-                    enableSorting
-                    enablePagination
-                    primaryKey="id"
-                    data={pageSlice}
-                    columns={columns}
-                    sortBy={sortBy}
-                    sortDirection={sortDirection}
-                    currentPage={page}
-                    itemsPerPage={itemsPerPage}
-                    itemsPerPageOptions={ITEMS_PER_PAGE_OPTIONS}
-                    totalItems={filteredModules.length}
-                    // A row does nothing on its own, so it loses the tab stop that TableRow sets; its controls keep theirs.
-                    rowProps={{className: styles.row, tabIndex: undefined}}
-                    paginationProps={{className: styles.stickyPagination}}
-                    aria-labelledby={TABLE_HEADING_ID}
-                    i18n={{
-                        itemsPerPage: t('label.pagination.itemsPerPage'),
-                        of: t('label.pagination.of')
-                    }}
-                    onSortChange={changeSort}
-                    onPageChange={setCurrentPage}
-                    onItemsPerPageChange={value => {
-                        setItemsPerPage(value);
-                        setCurrentPage(1);
-                    }}
-                />
+                <ModuleColumnsContext.Provider value={columnsContext}>
+                    <DataTable
+                        enableSorting
+                        enablePagination
+                        primaryKey="id"
+                        data={pageSlice}
+                        columns={columns}
+                        sortBy={sortBy}
+                        sortDirection={sortDirection}
+                        currentPage={page}
+                        itemsPerPage={itemsPerPage}
+                        itemsPerPageOptions={ITEMS_PER_PAGE_OPTIONS}
+                        totalItems={filteredModules.length}
+                        // A row does nothing on its own, so it loses the tab stop that TableRow sets; its controls keep theirs.
+                        rowProps={{className: styles.row, tabIndex: undefined}}
+                        paginationProps={{className: styles.stickyPagination}}
+                        aria-labelledby={TABLE_HEADING_ID}
+                        i18n={{
+                            itemsPerPage: t('label.pagination.itemsPerPage'),
+                            of: t('label.pagination.of')
+                        }}
+                        onSortChange={changeSort}
+                        onPageChange={setCurrentPage}
+                        onItemsPerPageChange={value => {
+                            setItemsPerPage(value);
+                            setCurrentPage(1);
+                        }}
+                        />
+                </ModuleColumnsContext.Provider>
             </Paper>
         );
     }
