@@ -56,4 +56,4 @@ jobs:
       should_use_build_artifacts: true
       should_skip_testrail: true
       artifact_prefix: mmc
-      timeout_job: 60
+      timeout_job: 120
