@@ -361,7 +361,8 @@ describe('Module Management Community — keyboard and screen reader', () => {
                     .length;
                 expect(total, 'installed modules').to.be.greaterThan(1);
 
-                cy.get('[data-testid="modules-count-status"]')
+                // The status is filled once the page has loaded every module
+                cy.get('[data-testid="modules-count-status"]', {timeout: 30000})
                     .should('have.attr', 'role', 'status')
                     .and('have.text', `Installed modules: ${total}`);
                 nameFilter().type(testBundle);

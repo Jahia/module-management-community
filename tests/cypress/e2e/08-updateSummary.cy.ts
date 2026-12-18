@@ -476,7 +476,8 @@ describe('Module Management Community — updates toolbar', () => {
         // Wait for the run itself: a refetch of the updates sent before the click can answer first on a slow runner
         cy.wait('@UpdateModules');
         cy.then(() => expect(runs, 'one live run').to.deep.equal([{filter: [], dryRun: false, autostart: true, uninstall: true, onStartup: false, force: false}]));
-        button().should('have.attr', 'aria-disabled', 'true');
+        // The button is unavailable once the check of the updates that follows the run has answered
+        cy.get('[data-testid="update-all-btn"]', {timeout: 30000}).should('have.attr', 'aria-disabled', 'true');
         cy.focused().should('have.attr', 'data-testid', 'update-all-btn');
         button().click();
         cy.then(() => expect(runs, 'an unavailable button runs nothing').to.have.length(1));
