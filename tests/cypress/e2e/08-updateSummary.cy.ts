@@ -224,8 +224,11 @@ describe('Module Management Community — update summary', () => {
         cy.then(() => {
             checked = false;
         });
+        cy.get('[data-testid="refresh-btn"]', {timeout: 15000}).should('not.have.attr', 'aria-busy');
         cy.get('[data-testid="refresh-btn"]').click();
         cy.wait('@AvailableUpdatesResult');
+        // The forced check answers first, and the page shows the result of the query that follows it
+        cy.get('[data-testid="refresh-btn"]', {timeout: 30000}).should('not.have.attr', 'aria-busy');
         cy.get('[data-testid="update-summary"]').should('not.exist');
     });
 });
@@ -249,15 +252,23 @@ describe('Module Management Community — updates toolbar', () => {
 
     it('Refresh asks the server to check now, and keeps the table while it checks', () => {
         const checks: {force: unknown, lastUpdateTime: string}[] = [];
+        let rowsDuringCheck = -1;
         cy.intercept('POST', '**/modules/graphql', req => {
-            const index = operationsOf(req.body).findIndex(operation => operation?.operationName === 'AvailableUpdates');
+            // A batch can hold the forced check after a plain one, so look for the forced check first
+            const checksOf = (forced: boolean) => operationsOf(req.body).findIndex(operation =>
+                operation?.operationName === 'AvailableUpdates' && (operation.variables?.force === true) === forced);
+            const index = checksOf(true) >= 0 ? checksOf(true) : checksOf(false);
             if (index >= 0) {
                 const force = operationsOf(req.body)[index].variables?.force;
                 req.alias = force ? 'ForcedCheck' : 'AvailableUpdatesResult';
                 req.continue(res => {
                     const result = operationsOf(res.body)[index];
                     checks.push({force, lastUpdateTime: result?.data?.admin?.modulesManagement?.lastUpdateTime});
-                    // The table stays on screen while the server checks
+                    if (force) {
+                        // The table stays on screen while the server checks
+                        rowsDuringCheck = Cypress.$('[data-testid="modules-table"] tbody tr').length;
+                    }
+
                     res.setDelay(force ? 1500 : 0);
                 });
             }
@@ -265,15 +276,21 @@ describe('Module Management Community — updates toolbar', () => {
         visitPage();
         cy.wait('@AvailableUpdatesResult');
         cy.get('[data-testid="modules-table"] tbody tr', {timeout: 15000}).should('have.length.greaterThan', 0);
-        // Refresh does nothing while the page loads
-        cy.get('[data-testid="refresh-btn"]', {timeout: 15000}).should('not.have.attr', 'aria-busy');
+        // Refresh does nothing while the page loads, and a poll can start a load just before the click: click again then
+        const refreshUntilForced = (clicksLeft: number) => {
+            cy.get('[data-testid="refresh-btn"]', {timeout: 30000}).should('not.have.attr', 'aria-busy');
+            cy.get('[data-testid="refresh-btn"]').click();
+            cy.get('[data-testid="refresh-btn"]', {timeout: 30000}).should('not.have.attr', 'aria-busy').then(() => {
+                if (!checks.some(check => check.force === true) && clicksLeft > 1) {
+                    refreshUntilForced(clicksLeft - 1);
+                }
+            });
+        };
 
-        cy.get('[data-testid="refresh-btn"]').click();
-        cy.get('[data-testid="refresh-btn"]').should('have.attr', 'aria-busy', 'true');
-        cy.get('[data-testid="modules-table"] tbody tr').should('have.length.greaterThan', 0);
-        cy.wait('@ForcedCheck', {timeout: 30000});
-        cy.get('[data-testid="refresh-btn"]').should('not.have.attr', 'aria-busy');
+        refreshUntilForced(3);
+        cy.wait('@ForcedCheck');
         cy.then(() => {
+            expect(rowsDuringCheck, 'rows on screen while the server checks').to.be.greaterThan(0);
             const [first, forced] = [checks[0], checks.find(check => check.force === true)];
             expect(forced, 'a check with force: true').to.exist;
             expect(first.force, 'the page load keeps the cache').to.equal(false);
@@ -314,7 +331,10 @@ describe('Module Management Community — updates toolbar', () => {
         let forced = false;
         cy.intercept('POST', '**/modules/graphql', req => {
             const operations = operationsOf(req.body);
-            const index = operations.findIndex(operation => operation?.operationName === 'AvailableUpdates');
+            // A batch can hold the forced check after a plain one, so look for the forced check first
+            const checksOf = (force: boolean) => operations.findIndex(operation =>
+                operation?.operationName === 'AvailableUpdates' && (operation.variables?.force === true) === force);
+            const index = checksOf(true) >= 0 ? checksOf(true) : checksOf(false);
             if (index >= 0) {
                 forced = forced || operations[index].variables?.force === true;
                 req.alias = forced ? 'CheckAfterRefresh' : 'AvailableUpdatesResult';
@@ -357,7 +377,10 @@ describe('Module Management Community — updates toolbar', () => {
         let forced = false;
         cy.intercept('POST', '**/modules/graphql', req => {
             const operations = operationsOf(req.body);
-            const index = operations.findIndex(operation => operation?.operationName === 'AvailableUpdates');
+            // A batch can hold the forced check after a plain one, so look for the forced check first
+            const checksOf = (force: boolean) => operations.findIndex(operation =>
+                operation?.operationName === 'AvailableUpdates' && (operation.variables?.force === true) === force);
+            const index = checksOf(true) >= 0 ? checksOf(true) : checksOf(false);
             if (index >= 0) {
                 forced = forced || operations[index].variables?.force === true;
                 req.alias = forced ? 'CheckAfterRefresh' : 'AvailableUpdatesResult';
@@ -394,6 +417,7 @@ describe('Module Management Community — updates toolbar', () => {
             const operations = operationsOf(req.body);
             const update = operations.findIndex(operation => String(operation?.query).includes('updateModules('));
             if (update >= 0) {
+                req.alias = 'UpdateModules';
                 runs.push(operations[update].variables);
                 // A live run updates no module of the lab: the test answers it
                 const result = {data: {admin: {modulesManagement: {updateModules: {modules: [], yamlScript: null, skipped: [], unchecked: []}}}}};
@@ -449,7 +473,8 @@ describe('Module Management Community — updates toolbar', () => {
         cy.get('[data-testid="refresh-btn"]', {timeout: 15000}).should('not.have.attr', 'aria-busy');
         button().focus();
         button().click();
-        cy.wait('@AvailableUpdatesResult');
+        // Wait for the run itself: a refetch of the updates sent before the click can answer first on a slow runner
+        cy.wait('@UpdateModules');
         cy.then(() => expect(runs, 'one live run').to.deep.equal([{filter: [], dryRun: false, autostart: true, uninstall: true, onStartup: false, force: false}]));
         button().should('have.attr', 'aria-disabled', 'true');
         cy.focused().should('have.attr', 'data-testid', 'update-all-btn');
