@@ -519,8 +519,8 @@ const ModuleManagementCommunityApp = () => {
                                     canForce: Boolean(limitData.admin.modulesManagement.canForceUpdateAll)
                                 } : undefined}
                                 lastUpdateTime={lastUpdateTime}
-                                storeUnreachable={storeUnreachable}
-                                storeUnreachableTooLong={storeUnreachableTooLong}
+                                isStoreUnreachable={storeUnreachable}
+                                isStoreUnreachableTooLong={storeUnreachableTooLong}
                                 preferences={preferences}
                                 onPreferencesChange={setPreferences}
                                 onRefresh={handleRefresh}

@@ -137,8 +137,8 @@ export const ModulesActionBar = ({
     hasUpdates,
     updateLimit,
     lastUpdateTime,
-    storeUnreachable,
-    storeUnreachableTooLong,
+    isStoreUnreachable,
+    isStoreUnreachableTooLong,
     preferences,
     onPreferencesChange,
     onRefresh,
@@ -209,7 +209,7 @@ export const ModulesActionBar = ({
         modeDescription: t('label.updateAllDryRunTooltip')
     };
     const {updateMode, modeDescription} = liveProps;
-    const hasLastUpdate = Boolean(lastUpdateTime || storeUnreachable);
+    const hasLastUpdate = Boolean(lastUpdateTime || isStoreUnreachable);
 
     return (
         <>
@@ -224,8 +224,8 @@ export const ModulesActionBar = ({
             {hasLastUpdate && (
                 <LastUpdate id={lastUpdateId}
                             lastUpdateTime={lastUpdateTime}
-                            isStoreUnreachable={storeUnreachable}
-                            isStoreUnreachableTooLong={storeUnreachableTooLong}/>
+                            isStoreUnreachable={isStoreUnreachable}
+                            isStoreUnreachableTooLong={isStoreUnreachableTooLong}/>
             )}
             <UpdateAllButton isLive={isLive}
                              hasUpdates={hasUpdates}
@@ -342,8 +342,8 @@ ModulesActionBar.propTypes = {
         canForce: PropTypes.bool.isRequired
     }),
     lastUpdateTime: PropTypes.string,
-    storeUnreachable: PropTypes.bool,
-    storeUnreachableTooLong: PropTypes.bool,
+    isStoreUnreachable: PropTypes.bool,
+    isStoreUnreachableTooLong: PropTypes.bool,
     preferences: PropTypes.object.isRequired,
     onPreferencesChange: PropTypes.func.isRequired,
     onRefresh: PropTypes.func.isRequired,
