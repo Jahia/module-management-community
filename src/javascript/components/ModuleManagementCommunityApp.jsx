@@ -4,7 +4,6 @@ import gql from 'graphql-tag';
 import {useTranslation} from 'react-i18next';
 import {useNotifications} from '@jahia/react-material';
 import {Banner, Button, DataTable, EmptyData, Header, Help, LayoutContent, Paper} from '@jahia/moonstone';
-import dayjs from 'dayjs';
 import styles from './ModuleManagementCommunityApp.scss';
 import {getComparator, resolveAllDependentModules} from '../utils/moduleUtils';
 import {buildModuleFilter, BUNDLE_TYPES, DEFAULT_FILTERS, isDefaultFilters, toStateName} from '../utils/moduleFilters';
@@ -12,7 +11,7 @@ import {useModulePreferences} from '../hooks/useModulePreferences';
 import {BUNDLE_ROW_QUERY} from '../hooks/useBundleRow';
 import {useDataTableA11y} from '../hooks/useDataTableA11y';
 import {useAnnounce} from './StatusAnnouncer';
-import {buildModuleColumns} from './moduleColumns';
+import {buildModuleColumns, ModuleColumnsContext} from './moduleColumns';
 import {ModulesActionBar} from './ModulesActionBar';
 import {ModuleFilters} from './filters/ModuleFilters';
 import {UpdateSummary} from './UpdateSummary';
@@ -31,20 +30,26 @@ const INSTALLED_MODULES_QUERY = gql`query InstalledModules {
     admin { modulesManagement { installedModules installedBundleTypes storeStatuses clustered } }
 }`;
 
-const AVAILABLE_UPDATES_QUERY = gql`query AvailableUpdates {
-    admin { modulesManagement { availableUpdates lastUpdateTime } }
+const AVAILABLE_UPDATES_QUERY = gql`query AvailableUpdates($force: Boolean) {
+    admin { modulesManagement { availableUpdates(force: $force) lastUpdateTime storeUnreachable storeUnreachableTooLong } }
+}`;
+
+// The limit of Update all, and whether the user, a super administrator only, can force an update above it
+const UPDATE_LIMIT_QUERY = gql`query UpdateLimit {
+    admin { modulesManagement { maxModulesToUpdate canForceUpdateAll } }
 }`;
 
 const UPDATE_MODULES_MUTATION = gql`mutation (
     $filter: [String], $dryRun: Boolean,
-    $autostart: Boolean, $uninstall: Boolean, $onStartup: Boolean
+    $autostart: Boolean, $uninstall: Boolean, $onStartup: Boolean, $force: Boolean
 ) {
     admin { modulesManagement {
         updateModules(
             jahiaOnly: true, filters: $filter,
             dryRun: $dryRun, autostart: $autostart,
-            uninstallPrevious: $uninstall, onStartup: $onStartup
-        ) { modules yamlScript skipped { module reason } unchecked { module reason } }
+            uninstallPrevious: $uninstall, onStartup: $onStartup,
+            forceUpdateAll: $force
+        ) { modules yamlScript skipped { module reason } unchecked { module reason } limitWarning }
     }}
 }`;
 
@@ -82,7 +87,8 @@ const ModuleManagementCommunityApp = () => {
 
     const [sortBy, setSortBy] = useState('name');
     const [sortDirection, setSortDirection] = useState('ascending');
-    const [filters, setFilters] = useState(DEFAULT_FILTERS);
+    // "Show updates only" is kept in the preferences, so it outlives a reload.
+    const [filters, setFilters] = useState(() => ({...DEFAULT_FILTERS, updatesOnly: Boolean(preferences.updatesOnly)}));
     const [dependentUpdates, setDependentUpdates] = useState({});
     const [currentPage, setCurrentPage] = useState(1);
     const [itemsPerPage, setItemsPerPage] = useState(DEFAULT_ITEMS_PER_PAGE);
@@ -91,6 +97,7 @@ const ModuleManagementCommunityApp = () => {
     const [isGenerateScriptOpen, setIsGenerateScriptOpen] = useState(false);
     const [isInstallFromStoreOpen, setIsInstallFromStoreOpen] = useState(false);
     const [dryRunResult, setDryRunResult] = useState(null);
+    const [isCheckingUpdates, setIsCheckingUpdates] = useState(false);
 
     // ── Queries ────────────────────────────────────────────────────────────────
 
@@ -105,9 +112,12 @@ const ModuleManagementCommunityApp = () => {
     });
 
     const {data: updatesData, error: updatesError, loading: updatesLoading, refetch: refetchUpdates} = useQuery(AVAILABLE_UPDATES_QUERY, {
+        variables: {force: false},
         fetchPolicy: 'cache-and-network',
         notifyOnNetworkStatusChange: true
     });
+
+    const {data: limitData} = useQuery(UPDATE_LIMIT_QUERY);
 
     // ── Mutations ──────────────────────────────────────────────────────────────
 
@@ -122,7 +132,8 @@ const ModuleManagementCommunityApp = () => {
     const modulesManagement = installedData?.admin?.modulesManagement;
     const isClustered = Boolean(modulesManagement?.clustered);
     const lastUpdateTime = updatesData?.admin?.modulesManagement?.lastUpdateTime;
-    const lastUpdate = lastUpdateTime ? dayjs(lastUpdateTime).format('DD/MM/YYYY HH:mm') : undefined;
+    const storeUnreachable = Boolean(updatesData?.admin?.modulesManagement?.storeUnreachable);
+    const storeUnreachableTooLong = Boolean(updatesData?.admin?.modulesManagement?.storeUnreachableTooLong);
 
     const updates = useMemo(() => (updatesData?.admin?.modulesManagement?.availableUpdates || [])
         .map(parseEntry)
@@ -150,6 +161,10 @@ const ModuleManagementCommunityApp = () => {
                 };
             });
     }, [modulesManagement, updates]);
+
+    const updateLimit = limitData?.admin?.modulesManagement?.maxModulesToUpdate ?? 0;
+    const isOverLimit = updateLimit > 0 && updates.length > updateLimit;
+    const limitTitle = isOverLimit ? t('label.updateAllLimit.title', {count: updates.length, limit: updateLimit}) : '';
 
     const states = useMemo(() => [...new Set(modules.map(m => m.state))].sort(), [modules]);
     // An empty store index, or a store that serves no status, gives every module none: the page then shows no support status.
@@ -187,6 +202,24 @@ const ModuleManagementCommunityApp = () => {
         announce(message);
     }, [notificationContext, announce]);
 
+    // Next to Refresh, the warning stays on screen while the store is down for too long, and is read once, when it
+    // appears outside a Refresh, which reads it itself.
+    const tooLongAnnounced = useRef(false);
+    useEffect(() => {
+        if (storeUnreachableTooLong && !tooLongAnnounced.current && !isCheckingUpdates) {
+            announce(t('label.storeUnreachableTooLong'));
+        }
+
+        tooLongAnnounced.current = storeUnreachableTooLong;
+    }, [storeUnreachableTooLong, isCheckingUpdates, announce, t]);
+
+    // The warning stays on screen while the page is above the limit, and is read once, when it appears.
+    useEffect(() => {
+        if (limitTitle) {
+            announce(limitTitle);
+        }
+    }, [limitTitle, announce]);
+
     const totalCount = filteredModules.length;
     const isFiltered = !isDefaultFilters(filters);
     let countText = '';
@@ -217,20 +250,31 @@ const ModuleManagementCommunityApp = () => {
 
     // ── Handlers ───────────────────────────────────────────────────────────────
 
+    const rememberUpdatesOnly = updatesOnly => {
+        if (Boolean(preferences.updatesOnly) !== updatesOnly) {
+            setPreferences({...preferences, updatesOnly});
+        }
+    };
+
     const changeFilter = (key, value) => {
         setFilters(old => ({...old, [key]: value}));
         setCurrentPage(1);
+        if (key === 'updatesOnly') {
+            rememberUpdatesOnly(value);
+        }
     };
 
     const clearFilters = () => {
         setFilters(DEFAULT_FILTERS);
         setCurrentPage(1);
+        rememberUpdatesOnly(false);
     };
 
     // The summary counts every installed module, of every type, so its button drops the other filters to show each one it counted.
     const showJump = jump => {
         setFilters({...DEFAULT_FILTERS, types: BUNDLE_TYPES, jumps: [jump]});
         setCurrentPage(1);
+        rememberUpdatesOnly(false);
     };
 
     const changeSort = useCallback((key, direction) => {
@@ -257,6 +301,36 @@ const ModuleManagementCommunityApp = () => {
     // Every row reads its bundle from the cache, so a refresh asks Apollo to reload the rows on screen too.
     const refreshRows = useCallback(() => client.refetchQueries({include: [BUNDLE_ROW_QUERY]}), [client]);
 
+    // The server keeps the result of a forced check, so the page's own query reads it next, and the table keeps its rows.
+    const checkUpdatesNow = useCallback(async () => {
+        await client.query({query: AVAILABLE_UPDATES_QUERY, variables: {force: true}, fetchPolicy: 'no-cache'});
+        const {data} = await refetchUpdates();
+        return data;
+    }, [client, refetchUpdates]);
+
+    // Refresh asks the server to read the store again, instead of its check of the last two hours.
+    const handleRefresh = async () => {
+        notify(t('label.fetchUpdates'), ['closeButton', 'closeAfter5s']);
+        setIsCheckingUpdates(true);
+        try {
+            const [, data] = await Promise.all([refreshAllModules(), checkUpdatesNow(), refreshRows()]);
+            const count = data?.admin?.modulesManagement?.availableUpdates?.length ?? 0;
+            if (data?.admin?.modulesManagement?.storeUnreachableTooLong) {
+                notify(t('label.storeUnreachableTooLong'), ['closeButton', 'closeAfter5s']);
+            } else if (data?.admin?.modulesManagement?.storeUnreachable) {
+                // The server kept the store index and the time of the previous check
+                notify(t('label.fetchUpdatesStoreUnreachable', {count}), ['closeButton', 'closeAfter5s']);
+            } else {
+                announce(t('label.fetchUpdatesDone', {count}));
+            }
+        } catch (e) {
+            console.error('Error checking the updates:', e);
+            notify(t('label.fetchUpdatesError'), ['closeButton', 'closeAfter5s']);
+        } finally {
+            setIsCheckingUpdates(false);
+        }
+    };
+
     const refreshAll = useCallback(async () => {
         try {
             await Promise.all([refreshAllModules(), refetchUpdates(), refreshRows()]);
@@ -266,7 +340,7 @@ const ModuleManagementCommunityApp = () => {
         }
     }, [refreshAllModules, refetchUpdates, refreshRows]);
 
-    const handleUpdateAll = useCallback(async filterArg => {
+    const handleUpdateAll = useCallback(async (filterArg, force = false) => {
         announce(t('label.status.updating'));
         try {
             let expandedFilter = [];
@@ -282,7 +356,8 @@ const ModuleManagementCommunityApp = () => {
                 variables: {
                     filter: expandedFilter,
                     dryRun: preferences.dryRun, autostart: preferences.autostart,
-                    uninstall: preferences.uninstallPrevious, onStartup: preferences.onStartup
+                    uninstall: preferences.uninstallPrevious, onStartup: preferences.onStartup,
+                    force
                 }
             });
 
@@ -291,9 +366,10 @@ const ModuleManagementCommunityApp = () => {
             const yamlScript = updateResult?.yamlScript;
             const skipped = updateResult?.skipped ?? [];
             const unchecked = updateResult?.unchecked ?? [];
+            const limitWarning = updateResult?.limitWarning ?? null;
 
             if (preferences.dryRun && (yamlScript || skipped.length > 0)) {
-                setDryRunResult({modules: Array.from(updatedModules), yamlScript, skipped, unchecked});
+                setDryRunResult({modules: Array.from(updatedModules), yamlScript, skipped, unchecked, limitWarning});
             } else if (skipped.length === 0 && unchecked.length === 0) {
                 notify(
                     expandedFilter.length > 0 ?
@@ -352,21 +428,29 @@ const ModuleManagementCommunityApp = () => {
         }
     };
 
+    // The DataTable mounts every cell again when columns changes, so it depends on booleans and not on the lists of each poll.
+    const hasUpdates = updates.length > 0;
+    const hasSupport = supports.length > 0;
     const columns = useMemo(() => buildModuleColumns({
         t,
+        hasUpdates,
+        isClustered,
+        hasSupport,
+        sort: {sortBy, sortDirection, onSort: changeSort}
+    }), [t, hasUpdates, isClustered, hasSupport, sortBy, sortDirection, changeSort]);
+
+    const columnsContext = useMemo(() => ({
         updates,
         isClustered,
-        hasSupport: supports.length > 0,
-        sort: {sortBy, sortDirection, onSort: changeSort},
         refreshAllModules,
         onDependentUpdates: handleDependentUpdate,
         onUpdate: handleUpdateAll
-    }), [t, updates, isClustered, supports, sortBy, sortDirection, changeSort, refreshAllModules, handleDependentUpdate, handleUpdateAll]);
+    }), [updates, isClustered, refreshAllModules, handleDependentUpdate, handleUpdateAll]);
 
     // ── Render ─────────────────────────────────────────────────────────────────
 
     const error = installedError || updatesError;
-    const isLoading = installedLoading || updatesLoading;
+    const isLoading = installedLoading || updatesLoading || isCheckingUpdates;
 
     let content;
     if (error) {
@@ -382,33 +466,35 @@ const ModuleManagementCommunityApp = () => {
     } else {
         content = (
             <Paper ref={tableRef} hasPadding={false} className={styles.tableWrapper} aria-busy={isLoading} data-testid="modules-table">
-                <DataTable
-                    enableSorting
-                    enablePagination
-                    primaryKey="id"
-                    data={pageSlice}
-                    columns={columns}
-                    sortBy={sortBy}
-                    sortDirection={sortDirection}
-                    currentPage={page}
-                    itemsPerPage={itemsPerPage}
-                    itemsPerPageOptions={ITEMS_PER_PAGE_OPTIONS}
-                    totalItems={filteredModules.length}
-                    // A row does nothing on its own, so it loses the tab stop that TableRow sets; its controls keep theirs.
-                    rowProps={{className: styles.row, tabIndex: undefined}}
-                    paginationProps={{className: styles.stickyPagination}}
-                    aria-labelledby={TABLE_HEADING_ID}
-                    i18n={{
-                        itemsPerPage: t('label.pagination.itemsPerPage'),
-                        of: t('label.pagination.of')
-                    }}
-                    onSortChange={changeSort}
-                    onPageChange={setCurrentPage}
-                    onItemsPerPageChange={value => {
-                        setItemsPerPage(value);
-                        setCurrentPage(1);
-                    }}
-                />
+                <ModuleColumnsContext.Provider value={columnsContext}>
+                    <DataTable
+                        enableSorting
+                        enablePagination
+                        primaryKey="id"
+                        data={pageSlice}
+                        columns={columns}
+                        sortBy={sortBy}
+                        sortDirection={sortDirection}
+                        currentPage={page}
+                        itemsPerPage={itemsPerPage}
+                        itemsPerPageOptions={ITEMS_PER_PAGE_OPTIONS}
+                        totalItems={filteredModules.length}
+                        // A row does nothing on its own, so it loses the tab stop that TableRow sets; its controls keep theirs.
+                        rowProps={{className: styles.row, tabIndex: undefined}}
+                        paginationProps={{className: styles.stickyPagination}}
+                        aria-labelledby={TABLE_HEADING_ID}
+                        i18n={{
+                            itemsPerPage: t('label.pagination.itemsPerPage'),
+                            of: t('label.pagination.of')
+                        }}
+                        onSortChange={changeSort}
+                        onPageChange={setCurrentPage}
+                        onItemsPerPageChange={value => {
+                            setItemsPerPage(value);
+                            setCurrentPage(1);
+                        }}
+                        />
+                </ModuleColumnsContext.Provider>
             </Paper>
         );
     }
@@ -437,17 +523,22 @@ const ModuleManagementCommunityApp = () => {
                                 isFiltered={isFiltered}
                                 isClustered={isClustered}
                                 hasUpdates={updates.length > 0}
-                                lastUpdate={lastUpdate}
+                                updateLimit={isOverLimit ? {
+                                    count: updates.length,
+                                    limit: updateLimit,
+                                    canForce: Boolean(limitData.admin.modulesManagement.canForceUpdateAll)
+                                } : undefined}
+                                lastUpdateTime={lastUpdateTime}
+                                isStoreUnreachable={storeUnreachable}
+                                isStoreUnreachableTooLong={storeUnreachableTooLong}
                                 preferences={preferences}
                                 onPreferencesChange={setPreferences}
-                                onRefresh={() => {
-                                    notify(t('label.fetchUpdates'), ['closeButton', 'closeAfter5s']);
-                                    refreshAll();
-                                }}
+                                onRefresh={handleRefresh}
                                 onClearFilters={clearFilters}
                                 onUpload={() => setIsUploadOpen(true)}
                                 onInstallFromStore={() => setIsInstallFromStoreOpen(true)}
                                 onUpdateAll={() => handleUpdateAll([])}
+                                onForceUpdateAll={() => handleUpdateAll([], true)}
                                 onExport={() => setIsExportOpen(true)}
                                 onGenerateScript={() => setIsGenerateScriptOpen(true)}
                                 onCleanupJcr={handleCleanupJcr}
@@ -460,16 +551,25 @@ const ModuleManagementCommunityApp = () => {
                 {/* The admin shell holds the main landmark, so the table area is a named region inside it. */}
                 <section className={styles.tableArea} aria-labelledby={TABLE_HEADING_ID}>
                     <h2 id={TABLE_HEADING_ID} className={styles.srOnly}>{t('label.table.title')}</h2>
-                    {updatesData && !error && <UpdateSummary modules={modules} lastUpdate={lastUpdate} onShowJump={showJump}/>}
+                    {updatesData && !error && <UpdateSummary modules={modules} lastUpdate={storeUnreachableTooLong ? null : lastUpdateTime} onShowJump={showJump}/>}
+                    {isOverLimit && (
+                        <Banner variant="warning" title={limitTitle} className={styles.limitBanner} data-testid="update-limit-banner">
+                            <p>{t('label.updateAllLimit.message', {limit: updateLimit})}</p>
+                            {limitData.admin.modulesManagement.canForceUpdateAll && (
+                                <p>{t('label.updateAllLimit.rootMessage', {count: updates.length})}</p>
+                            )}
+                        </Banner>
+                    )}
                     <ModuleFilters filters={filters} states={states} supports={supports} hasUpdates={updates.length > 0} onChange={changeFilter}/>
                     {content}
                 </section>
 
                 <UploadModuleDialog isOpen={isUploadOpen}
                                     onClose={() => setIsUploadOpen(false)}
-                                    onDeploySuccess={() => {
+                                    onDeploySuccess={outcome => {
                                         setIsUploadOpen(false);
-                                        notify(t('label.upload.deploySuccess'), ['closeButton', 'closeAfter5s']);
+                                        // A skipped upload deployed nothing: repeat its warning, not the success
+                                        notify(outcome?.skipped ? outcome.message : t('label.upload.deploySuccess'), ['closeButton', 'closeAfter5s']);
                                         // Re-check available updates for the newly deployed module
                                         refreshAll();
                                     }}/>
@@ -485,6 +585,7 @@ const ModuleManagementCommunityApp = () => {
                                     yamlScript={dryRunResult?.yamlScript}
                                     skipped={dryRunResult?.skipped}
                                     unchecked={dryRunResult?.unchecked}
+                                    limitWarning={dryRunResult?.limitWarning}
                                     onClose={() => setDryRunResult(null)}/>
                 <InstallFromStoreDialog
                     isOpen={isInstallFromStoreOpen}

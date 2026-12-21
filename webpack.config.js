@@ -62,7 +62,6 @@ module.exports = (env, argv) => {
                                 '@babel/preset-react'
                             ],
                             plugins: [
-                                'lodash',
                                 '@babel/plugin-syntax-dynamic-import',
                                 '@babel/plugin-proposal-export-default-from',
                                 '@babel/plugin-proposal-class-properties'
@@ -123,7 +122,7 @@ module.exports = (env, argv) => {
         mode: 'development'
     };
 
-    config.devtool = (argv.mode === 'production') ? 'source-map' : 'eval-source-map';
+    config.devtool = (argv.mode === 'production') ? false : 'eval-source-map';
 
     if (argv.analyze) {
         config.devtool = 'source-map';

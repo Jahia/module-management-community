@@ -9,8 +9,10 @@ import org.jahia.api.settings.SettingsBean;
 import org.jahia.modules.graphql.provider.dxm.DataFetchingException;
 import org.jahia.modules.graphql.provider.dxm.util.GqlUtils;
 import org.jahia.osgi.BundleUtils;
+import org.jahia.services.content.JCRSessionFactory;
 import org.jahia.support.modulemanagement.ExportOptions;
 import org.jahia.support.modulemanagement.ModuleManagementCommunityService;
+import org.jahia.support.modulemanagement.SuperAdministrators;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.FrameworkUtil;
 
@@ -27,8 +29,10 @@ public class ModuleManagementQueryResult {
     @GraphQLField
     @GraphQLName("availableUpdates")
     @GraphQLDescription("Return a list of modules that have updates available")
-    public Set<String> getAvailableUpdates(@GraphQLName("filters") List<String> filters) throws IOException {
-        return getModuleManagementCommunityService().listAvailableUpdates(true, filters, false);
+    public Set<String> getAvailableUpdates(@GraphQLName("filters") List<String> filters,
+                                           @GraphQLName("force") @GraphQLDescription("Read the store index again and check now, instead of the result of the last two hours")
+                                           @GraphQLDefaultValue(GqlUtils.SupplierFalse.class) boolean force) throws IOException {
+        return getModuleManagementCommunityService().listAvailableUpdates(true, filters, force);
     }
 
     private ModuleManagementCommunityService getModuleManagementCommunityService() {
@@ -48,11 +52,39 @@ public class ModuleManagementQueryResult {
     }
 
     @GraphQLField
+    @GraphQLName("maxModulesToUpdate")
+    @GraphQLDescription("Return the most modules that one update updates, the setting maxModulesToUpdate; 0 means no limit")
+    public int getMaxModulesToUpdate() {
+        return getModuleManagementCommunityService().getMaxModulesToUpdate();
+    }
+
+    @GraphQLField
+    @GraphQLName("canForceUpdateAll")
+    @GraphQLDescription("Return true if the current user can force the update of more modules than the limit: a super administrator, root or a member of the server group administrators")
+    public boolean canForceUpdateAll() {
+        return SuperAdministrators.isSuperAdministrator(JCRSessionFactory.getInstance().getCurrentUser());
+    }
+
+    @GraphQLField
     @GraphQLName("lastUpdateTime")
     @GraphQLDescription("Return the last time the module updates were checked")
     public String getLastUpdateTime() {
         java.time.Instant lastUpdateTime = getModuleManagementCommunityService().getLastUpdateTime();
         return lastUpdateTime != null ? lastUpdateTime.toString() : null;
+    }
+
+    @GraphQLField
+    @GraphQLName("storeUnreachable")
+    @GraphQLDescription("Return true when the last read of the store failed: the updates come from the store index of an earlier read, and lastUpdateTime is the time of the previous check")
+    public boolean isStoreUnreachable() {
+        return getModuleManagementCommunityService().isStoreUnreachable();
+    }
+
+    @GraphQLField
+    @GraphQLName("storeUnreachableTooLong")
+    @GraphQLDescription("Return true when the store has been unreachable for more than 24 hours: availableUpdates is empty until the store answers again")
+    public boolean isStoreUnreachableTooLong() {
+        return getModuleManagementCommunityService().isStoreUnreachableTooLong();
     }
 
 

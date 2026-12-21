@@ -24,7 +24,7 @@
 }
 
 /* On a tall viewport, a fixed height keeps the modal still when the tab changes, and only the tab panel scrolls. */
-@media (min-height: 600px) {
+@media (height >= 600px) {
     .bundleDetailsModal.bundleDetailsModal {
         height: 80vh;
     }
@@ -32,7 +32,7 @@
 
 /* On a short viewport (a zoomed or landscape phone screen), the header and the tabs would fill the modal:
    the whole modal scrolls instead of the tab panel alone. */
-@media (max-height: 599.98px) {
+@media (height < 600px) {
     .bundleDetailsModal.bundleDetailsModal {
         max-height: calc(100vh - 2 * var(--moon-spacing-small));
         overflow-y: auto;
@@ -137,7 +137,7 @@
 .bundleDetailsTabs .tabDanger { color: var(--moon-color-danger_dark); } /* A11y: moonstone danger is 3.62:1 on white */
 
 /* On a narrow screen the tabs wrap instead of overflowing the modal */
-@media (max-width: 640px) {
+@media (width <= 640px) {
     .bundleDetailsTabs.bundleDetailsTabs {
         flex-wrap: wrap;
         width: auto;
@@ -258,7 +258,7 @@
 }
 
 /* On a narrow screen the two-column grids stack and the long manifest keys wrap */
-@media (max-width: 640px) {
+@media (width <= 640px) {
     .identityGrid,
     .servicesGrid {
         grid-template-columns: 1fr;
@@ -644,4 +644,24 @@
     font-size: 12px;
     color: var(--moon-color-gray_dark);  /* A11y D-002: lifted from gray60 for ≥7:1 */
     white-space: nowrap;
+}
+
+/* The inline confirmation of the reimport of a system module */
+.reimportConfirm {
+    display: flex;
+    flex-direction: column;
+    gap: var(--moon-spacing-small);
+    margin: var(--moon-spacing-nano) 0;
+    padding: var(--moon-spacing-small) var(--moon-spacing-medium);
+
+    color: var(--moon-color-warning_dark);
+
+    border: 1px solid var(--moon-color-warning);
+    border-radius: var(--moon-radius);
+    background-color: var(--moon-color-warning_plain20);
+}
+
+.reimportConfirmActions {
+    display: flex;
+    gap: var(--moon-spacing-small);
 }

@@ -130,7 +130,8 @@ describe('Module Management Community — update summary', () => {
             .and('have.attr', 'aria-label', '1 major: show the modules with a major update');
         cy.get('[data-testid="update-summary-jump"][data-jump="minor"]').should('have.text', '1 minor');
         cy.get('[data-testid="update-summary-jump"][data-jump="patch"]').should('have.text', '2 patch');
-        cy.get('[data-testid="update-summary"]').should('contain.text', 'Latest updates checked at');
+        // The time of the check shows next to Refresh, and not twice
+        cy.get('[data-testid="update-summary"]').should('not.contain.text', 'Latest updates checked at');
     });
 
     it('names the kind of each update in the Available version column, a major one in the warning color', () => {
@@ -223,8 +224,323 @@ describe('Module Management Community — update summary', () => {
         cy.then(() => {
             checked = false;
         });
+        cy.get('[data-testid="refresh-btn"]', {timeout: 15000}).should('not.have.attr', 'aria-busy');
         cy.get('[data-testid="refresh-btn"]').click();
         cy.wait('@AvailableUpdatesResult');
+        // The forced check answers first, and the page shows the result of the query that follows it
+        cy.get('[data-testid="refresh-btn"]', {timeout: 30000}).should('not.have.attr', 'aria-busy');
         cy.get('[data-testid="update-summary"]').should('not.exist');
+    });
+});
+
+/**
+ * End-to-end tests for the toolbar of the updates: Refresh checks the store now, the time of the last check shows
+ * next to it, Update all is a button of the toolbar, and "Show updates only" outlives a reload.
+ */
+describe('Module Management Community — updates toolbar', () => {
+    const adminPath = '/jahia/administration/module-management-community';
+    const root = '#module-management-community-root';
+
+    /** The Apollo client of Jahia batches its operations, so a request body can be an array of them. */
+    const operationsOf = (body: unknown) => (Array.isArray(body) ? body : [body]);
+
+    const visitPage = () => {
+        cy.login();
+        cy.visit(adminPath);
+        cy.get(root, {timeout: 10000}).should('be.visible');
+    };
+
+    it('Refresh asks the server to check now, and keeps the table while it checks', () => {
+        const checks: {force: unknown, lastUpdateTime: string}[] = [];
+        let rowsDuringCheck = -1;
+        cy.intercept('POST', '**/modules/graphql', req => {
+            // A batch can hold the forced check after a plain one, so look for the forced check first
+            const checksOf = (forced: boolean) => operationsOf(req.body).findIndex(operation =>
+                operation?.operationName === 'AvailableUpdates' && (operation.variables?.force === true) === forced);
+            const index = checksOf(true) >= 0 ? checksOf(true) : checksOf(false);
+            if (index >= 0) {
+                const force = operationsOf(req.body)[index].variables?.force;
+                req.alias = force ? 'ForcedCheck' : 'AvailableUpdatesResult';
+                req.continue(res => {
+                    const result = operationsOf(res.body)[index];
+                    checks.push({force, lastUpdateTime: result?.data?.admin?.modulesManagement?.lastUpdateTime});
+                    if (force) {
+                        // The table stays on screen while the server checks
+                        rowsDuringCheck = Cypress.$('[data-testid="modules-table"] tbody tr').length;
+                    }
+
+                    res.setDelay(force ? 1500 : 0);
+                });
+            }
+        });
+        visitPage();
+        cy.wait('@AvailableUpdatesResult');
+        cy.get('[data-testid="modules-table"] tbody tr', {timeout: 15000}).should('have.length.greaterThan', 0);
+        // Refresh does nothing while the page loads, and a poll can start a load just before the click: click again then
+        const refreshUntilForced = (clicksLeft: number) => {
+            cy.get('[data-testid="refresh-btn"]', {timeout: 30000}).should('not.have.attr', 'aria-busy');
+            cy.get('[data-testid="refresh-btn"]').click();
+            cy.get('[data-testid="refresh-btn"]', {timeout: 30000}).should('not.have.attr', 'aria-busy').then(() => {
+                if (!checks.some(check => check.force === true) && clicksLeft > 1) {
+                    refreshUntilForced(clicksLeft - 1);
+                }
+            });
+        };
+
+        refreshUntilForced(3);
+        cy.wait('@ForcedCheck');
+        cy.then(() => {
+            expect(rowsDuringCheck, 'rows on screen while the server checks').to.be.greaterThan(0);
+            const [first, forced] = [checks[0], checks.find(check => check.force === true)];
+            expect(forced, 'a check with force: true').to.exist;
+            expect(first.force, 'the page load keeps the cache').to.equal(false);
+            expect(forced.lastUpdateTime, 'the time of the forced check').to.be.a('string');
+            expect(Date.parse(forced.lastUpdateTime), 'the server checked again').to.be.greaterThan(Date.parse(first.lastUpdateTime ?? '1970-01-01T00:00:00Z'));
+        });
+        cy.get('[data-testid="modules-count-status"]').should('exist');
+    });
+
+    it('shows the time of the last check next to Refresh, as text that describes the button', () => {
+        let lastUpdateTime: string;
+        cy.intercept('POST', '**/modules/graphql', req => {
+            const index = operationsOf(req.body).findIndex(operation => operation?.operationName === 'AvailableUpdates');
+            if (index >= 0) {
+                req.alias = 'AvailableUpdatesResult';
+                req.continue(res => {
+                    lastUpdateTime = operationsOf(res.body)[index]?.data?.admin?.modulesManagement?.lastUpdateTime;
+                });
+            }
+        });
+        visitPage();
+        cy.wait('@AvailableUpdatesResult').then(() => expect(lastUpdateTime, 'a server that checks the updates').to.be.a('string'));
+        cy.get('[data-testid="last-update"]')
+            .should('be.visible')
+            .and('contain.text', 'Latest updates checked at')
+            .find('time')
+            .should(time => expect(time.attr('datetime')).to.equal(lastUpdateTime));
+        cy.get('[data-testid="last-update"]').invoke('attr', 'id').then(id => {
+            cy.get('[data-testid="refresh-btn"]')
+                .should('have.attr', 'aria-describedby', id)
+                .and('not.have.attr', 'title');
+        });
+    });
+
+    it('a Refresh that cannot reach the store says so, and keeps the time of the previous check', () => {
+        // The lab reaches the store, so the test answers as a server whose store read failed
+        let previousCheck: string;
+        let forced = false;
+        cy.intercept('POST', '**/modules/graphql', req => {
+            const operations = operationsOf(req.body);
+            // A batch can hold the forced check after a plain one, so look for the forced check first
+            const checksOf = (force: boolean) => operations.findIndex(operation =>
+                operation?.operationName === 'AvailableUpdates' && (operation.variables?.force === true) === force);
+            const index = checksOf(true) >= 0 ? checksOf(true) : checksOf(false);
+            if (index >= 0) {
+                forced = forced || operations[index].variables?.force === true;
+                req.alias = forced ? 'CheckAfterRefresh' : 'AvailableUpdatesResult';
+                req.continue(res => {
+                    const result = operationsOf(res.body)[index];
+                    if (!result?.data) {
+                        return;
+                    }
+
+                    if (forced) {
+                        result.data.admin.modulesManagement.lastUpdateTime = previousCheck;
+                        result.data.admin.modulesManagement.storeUnreachable = true;
+                    } else {
+                        previousCheck = result.data.admin.modulesManagement.lastUpdateTime;
+                    }
+                });
+            }
+        });
+        visitPage();
+        cy.wait('@AvailableUpdatesResult').then(() => expect(previousCheck, 'a server that checks the updates').to.be.a('string'));
+        cy.get('[data-testid="last-update"]').should('contain.text', 'Latest updates checked at')
+            .and('not.have.attr', 'data-store-unreachable');
+        cy.get('[data-testid="refresh-btn"]', {timeout: 15000}).should('not.have.attr', 'aria-busy');
+
+        cy.get('[data-testid="refresh-btn"]').click();
+        cy.get('[data-testid="operation-status"]', {timeout: 30000})
+            .should('contain.text', 'Warning: the store could not be reached. The updates shown come from the previous check');
+        cy.get('[data-testid="last-update"]')
+            .should('have.attr', 'data-store-unreachable', 'true')
+            .and('contain.text', 'Store unreachable: updates from the check at')
+            .find('time')
+            .should(time => expect(time.attr('datetime'), 'the time of the previous check').to.equal(previousCheck));
+        cy.get('[data-testid="last-update"]').invoke('attr', 'id').then(id => {
+            cy.get('[data-testid="refresh-btn"]').should('have.attr', 'aria-describedby', id);
+        });
+    });
+
+    it('a store unreachable for more than a day shows no update, and says so', () => {
+        // The lab reaches the store, so the test answers as a server whose store has been down for more than 24 hours
+        let forced = false;
+        cy.intercept('POST', '**/modules/graphql', req => {
+            const operations = operationsOf(req.body);
+            // A batch can hold the forced check after a plain one, so look for the forced check first
+            const checksOf = (force: boolean) => operations.findIndex(operation =>
+                operation?.operationName === 'AvailableUpdates' && (operation.variables?.force === true) === force);
+            const index = checksOf(true) >= 0 ? checksOf(true) : checksOf(false);
+            if (index >= 0) {
+                forced = forced || operations[index].variables?.force === true;
+                req.alias = forced ? 'CheckAfterRefresh' : 'AvailableUpdatesResult';
+                req.continue(res => {
+                    const result = operationsOf(res.body)[index];
+                    if (forced && result?.data) {
+                        Object.assign(result.data.admin.modulesManagement,
+                            {availableUpdates: [], storeUnreachable: true, storeUnreachableTooLong: true});
+                    }
+                });
+            }
+        });
+        visitPage();
+        cy.wait('@AvailableUpdatesResult');
+        cy.get('[data-testid="update-summary"]').should('exist');
+        cy.get('[data-testid="refresh-btn"]', {timeout: 15000}).should('not.have.attr', 'aria-busy');
+
+        cy.get('[data-testid="refresh-btn"]').click();
+        const warning = 'Warning: the store has been unreachable for more than 24 hours, so no update is shown until it answers again';
+        cy.get('[data-testid="operation-status"]', {timeout: 30000}).should('contain.text', warning);
+        cy.get('[data-testid="last-update"]')
+            .should('have.attr', 'data-store-unreachable-too-long', 'true')
+            .and('contain.text', warning)
+            .find('time')
+            .should('not.exist');
+        // No summary line says that every module is up to date
+        cy.get('[data-testid="update-summary"]').should('not.exist');
+    });
+
+    it('Update all is a toolbar button whose label, icon and colour tell the dry run from a live run', () => {
+        let updates = ['module-management-community/0.0.1:99.0.0'];
+        const runs: unknown[] = [];
+        cy.intercept('POST', '**/modules/graphql', req => {
+            const operations = operationsOf(req.body);
+            const update = operations.findIndex(operation => String(operation?.query).includes('updateModules('));
+            if (update >= 0) {
+                req.alias = 'UpdateModules';
+                runs.push(operations[update].variables);
+                // A live run updates no module of the lab: the test answers it
+                const result = {data: {admin: {modulesManagement: {updateModules: {modules: [], yamlScript: null, skipped: [], unchecked: []}}}}};
+                req.reply(Array.isArray(req.body) ? operations.map((_, i) => (i === update ? result : {errors: [{message: 'Not sent by the test'}]})) : result);
+                return;
+            }
+
+            const index = operations.findIndex(operation => operation?.operationName === 'AvailableUpdates');
+            if (index >= 0) {
+                req.alias = 'AvailableUpdatesResult';
+                req.continue(res => {
+                    const result = operationsOf(res.body)[index];
+                    if (result?.data) {
+                        result.data.admin.modulesManagement.availableUpdates = updates;
+                    }
+                });
+            }
+        });
+        visitPage();
+        cy.wait('@AvailableUpdatesResult');
+
+        const button = () => cy.get('[data-testid="update-all-btn"]');
+        button().should('be.visible')
+            .and('have.text', 'Update all (dry run)')
+            .and('have.attr', 'data-mode', 'dry-run')
+            .and('not.have.attr', 'aria-disabled');
+        let dryRunIcon: string;
+        button().find('svg').invoke('prop', 'outerHTML').then(html => {
+            dryRunIcon = html as unknown as string;
+        });
+
+        cy.get('[data-testid="more-actions-btn"]').click();
+        cy.get('[data-testid="update-options-btn"]').click();
+        cy.contains('Apply now').click();
+        cy.get('body').type('{esc}');
+
+        button().should('have.text', 'Update all now').and('have.attr', 'data-mode', 'live');
+        button().find('svg').invoke('prop', 'outerHTML').should(html => expect(html).not.to.equal(dryRunIcon));
+        // The live colour is danger_dark, readable on white, and not the accent or warning colour
+        cy.document().then(doc => {
+            const probe = doc.createElement('span');
+            probe.style.color = 'var(--moon-color-danger_dark)';
+            doc.body.appendChild(probe);
+            const dangerDark = doc.defaultView.getComputedStyle(probe).color;
+            probe.remove();
+            button().should('have.css', 'color', dangerDark);
+        });
+
+        // After the live run no update is left: the button stays focused, unavailable, and says why
+        cy.then(() => {
+            updates = [];
+        });
+        cy.get('[data-testid="refresh-btn"]', {timeout: 15000}).should('not.have.attr', 'aria-busy');
+        button().focus();
+        button().click();
+        // Wait for the run itself: a refetch of the updates sent before the click can answer first on a slow runner
+        cy.wait('@UpdateModules');
+        cy.then(() => expect(runs, 'one live run').to.deep.equal([{filter: [], dryRun: false, autostart: true, uninstall: true, onStartup: false, force: false}]));
+        // The button is unavailable once the check of the updates that follows the run has answered
+        cy.get('[data-testid="update-all-btn"]', {timeout: 30000}).should('have.attr', 'aria-disabled', 'true');
+        cy.focused().should('have.attr', 'data-testid', 'update-all-btn');
+        button().click();
+        cy.then(() => expect(runs, 'an unavailable button runs nothing').to.have.length(1));
+        button().invoke('attr', 'aria-describedby').then(ids => {
+            const text = String(ids).split(' ').map(id => Cypress.$(`[id="${id}"]`).text()).join(' ');
+            expect(text).to.contain('Live mode').and.to.contain('No update available');
+        });
+    });
+
+    it('"Show updates only" outlives a reload, and Clear filters forgets it', () => {
+        const testBundle = 'module-management-community';
+        const updatesChip = '[data-testid="filter-chip"][data-filter="updates"]';
+        cy.intercept('POST', '**/modules/graphql', req => {
+            const index = operationsOf(req.body).findIndex(operation => operation?.operationName === 'AvailableUpdates');
+            if (index >= 0) {
+                req.alias = 'AvailableUpdatesResult';
+                req.continue(res => {
+                    const result = operationsOf(res.body)[index];
+                    if (result?.data) {
+                        result.data.admin.modulesManagement.availableUpdates = [`${testBundle}/0.0.1:99.0.0`];
+                    }
+                });
+            }
+        });
+        const rows = () => cy.get('[data-testid="modules-table"] tbody tr', {timeout: 15000});
+        visitPage();
+        cy.get(`${updatesChip} [data-testid="filter-chip-edit"]`).click();
+        cy.get('[data-testid="filter-updates"]').click();
+        cy.get('[data-testid="filter-editor-close"]').click();
+        rows().should('have.length', 1).and('contain.text', testBundle);
+
+        cy.reload();
+        cy.get(root, {timeout: 10000}).should('be.visible');
+        rows().should('have.length', 1).and('contain.text', testBundle);
+        cy.get(updatesChip).should('contain.text', 'available only');
+        cy.get('[data-testid="modules-count-status"]').should('contain.text', 'Modules matching the filters: 1 of');
+        cy.get(`${updatesChip} [data-testid="filter-chip-edit"]`).click();
+        cy.get('[data-testid="filter-updates"] input').should('be.checked');
+        cy.get('[data-testid="filter-editor-close"]').click();
+
+        cy.get('[data-testid="filter-clear"]').click();
+        rows().should('have.length.greaterThan', 1);
+        cy.reload();
+        cy.get(root, {timeout: 10000}).should('be.visible');
+        rows().should('have.length.greaterThan', 1);
+        cy.get(updatesChip).should('not.contain.text', 'available only');
+    });
+
+    it('the availableUpdates field takes force, and a forced check moves the time of the last check forward', () => {
+        const query = (force: boolean) => cy.request({
+            method: 'POST',
+            url: '/modules/graphql',
+            auth: {user: 'root', pass: Cypress.env('SUPER_USER_PASSWORD')},
+            headers: {Origin: new URL(Cypress.config('baseUrl')).origin},
+            body: {query: `{ admin { modulesManagement { availableUpdates(force: ${force}) lastUpdateTime } } }`},
+            log: false
+        }).then(response => {
+            expect(response.body.errors, 'GraphQL errors').to.be.undefined;
+            return response.body.data.admin.modulesManagement.lastUpdateTime as string;
+        });
+        query(false).then(cached => {
+            query(false).should('equal', cached);
+            query(true).then(forced => expect(Date.parse(forced)).to.be.greaterThan(Date.parse(cached)));
+        });
     });
 });
