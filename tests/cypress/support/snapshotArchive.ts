@@ -102,9 +102,10 @@ export const buildArchive = (entries: ArchiveEntry[]): Buffer => {
 
 /**
  * Returns the bytes of a minimal Jahia module of the given type: a JAR that holds only its manifest.
- * The group id lets the export find the JAR that the module manager stored.
+ * The group id lets the export find the JAR that the module manager stored. Extra headers
+ * ("Name: value") tell two builds of one version apart.
  */
-export const sampleBundle = (symbolicName: string, version: string, moduleType = 'module'): Buffer => buildArchive([{
+export const sampleBundle = (symbolicName: string, version: string, moduleType = 'module', extraHeaders: string[] = []): Buffer => buildArchive([{
     name: 'META-INF/MANIFEST.MF',
     data: [
         'Manifest-Version: 1.0',
@@ -114,6 +115,7 @@ export const sampleBundle = (symbolicName: string, version: string, moduleType =
         `Bundle-Name: ${symbolicName}`,
         `Jahia-Module-Type: ${moduleType}`,
         'Jahia-GroupId: org.jahia.test',
+        ...extraHeaders,
         ''
     ].join('\r\n')
 }]);

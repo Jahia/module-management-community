@@ -6,8 +6,8 @@ import {UPDATE_JUMPS} from '../utils/updateJump';
 import styles from './ModuleManagementCommunityApp.scss';
 
 /**
- * One line above the filters: how many installed modules have an update, how many of each kind, and when the
- * updates were checked. A kind of update is a button that shows its modules.
+ * One line above the filters: how many installed modules have an update, and how many of each kind. A kind of
+ * update is a button that shows its modules. The time of the check shows next to Refresh.
  * A server that checks nothing, in read-only mode or on a browsing node, answers no update and no time: the line
  * then says nothing, as no check found that every module is up to date.
  */
@@ -37,11 +37,6 @@ export const UpdateSummary = ({modules, lastUpdate, onShowJump}) => {
                         data-jump={jump}
                         onClick={() => onShowJump(jump)}/>
             ))}
-            {lastUpdate && (
-                <Typography variant="caption" className={styles.updateSummaryDate}>
-                    {t('label.lastUpdate', {date: lastUpdate, interpolation: {escapeValue: false}})}
-                </Typography>
-            )}
         </div>
     );
 };

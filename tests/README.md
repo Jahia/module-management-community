@@ -18,6 +18,8 @@ Once you have a built test container, the entirety of the tests, from environmen
 
 This is this exact process that will be used by the CI platform to execute the tests. And although it's definitely the easiest way of going through one run, it's also the method you're the less likely to use on a day-to-day (that would have been too easy, isn't it ?). 
 
+On a pull request, the CI splits the suite into shards. Each shard runs on its own Jahia, in parallel. `cypress.shards.ts` lists the specs of each shard. The `rest` shard runs every spec that no other shard names, so a new spec runs there unless you add it to a shard. To run one shard in Docker, set `TESTS_PROFILE` to its config file, for example `TESTS_PROFILE=cypress.shard-browse.config.ts bash ci.startup.sh`.
+
 The primary reason for this method to be "somewhat" reserved to the CI platform, is that it doesn't make it easy to develop new tests or debug one single test.
 
 IMPORTANT: If you are using this method locally, do not forget that you will need to **rebuilt the test container** (`bash ci.build.sh`) for everytime a change is done in the `tests/` folder, otherwise your change will not make their way to the container.

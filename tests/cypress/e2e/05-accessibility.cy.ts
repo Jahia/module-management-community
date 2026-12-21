@@ -257,11 +257,11 @@ describe('Module Management Community — keyboard and screen reader', () => {
 
             openMenu('more-actions-menu').should('have.attr', 'aria-label', 'More actions');
             focusIsOnItem('more-actions-menu', 0);
-            cy.focused().should('have.attr', 'data-testid', 'update-all-btn');
+            cy.focused().should('have.attr', 'data-testid', 'update-options-btn');
 
             press('{downArrow}');
             focusIsOnItem('more-actions-menu', 1);
-            cy.focused().should('have.attr', 'data-testid', 'update-options-btn');
+            cy.focused().should('have.attr', 'data-testid', 'auto-refresh-toggle');
             press('{end}');
             focusIsOnItem('more-actions-menu', -1);
             press('{home}');
@@ -291,7 +291,6 @@ describe('Module Management Community — keyboard and screen reader', () => {
             cy.get('[data-testid="more-actions-btn"]').focus();
             activateFocusedButton();
             focusIsOnItem('more-actions-menu', 0);
-            press('{downArrow}');
             cy.focused().should('have.attr', 'data-testid', 'update-options-btn');
             press('{enter}');
 
@@ -362,7 +361,8 @@ describe('Module Management Community — keyboard and screen reader', () => {
                     .length;
                 expect(total, 'installed modules').to.be.greaterThan(1);
 
-                cy.get('[data-testid="modules-count-status"]')
+                // The status is filled once the page has loaded every module
+                cy.get('[data-testid="modules-count-status"]', {timeout: 30000})
                     .should('have.attr', 'role', 'status')
                     .and('have.text', `Installed modules: ${total}`);
                 nameFilter().type(testBundle);
@@ -564,6 +564,8 @@ describe('Module Management Community — keyboard and screen reader', () => {
             });
             cy.wait('@installedModulesPoll', {timeout: 40000});
             cy.get('[data-testid="modules-table"] tbody tr').first().should('contain.text', 'Resolved');
+            // The State column comes from the poll, and the actions from the query of the row, which reloads after it
+            cy.get('[data-testid="modules-table"] tbody tr').first().find('[data-testid="row-action-start"]', {timeout: 15000}).should('exist');
 
             cy.get('[data-testid="row-actions-menu-btn"]').click();
             cy.get('[data-testid="row-menu-start"]').should('exist');
@@ -801,7 +803,7 @@ describe('Module Management Community — keyboard and screen reader', () => {
             cy.contains('[data-testid="upload-module-dialog"] button', 'Deploy').should('not.be.disabled').focus();
             activateFocusedButton();
             cy.wait('@upload');
-            cy.get('[data-testid="upload-module-dialog"] [role="status"]').should('contain.text', 'Stubbed deploy');
+            cy.get('[data-testid="upload-module-dialog"] [role="status"]', {timeout: 15000}).should('contain.text', 'Stubbed deploy');
             cy.focused().should('have.attr', 'data-focus', 'close').and('have.text', 'Close');
         });
     });
@@ -831,6 +833,8 @@ describe('Module Management Community — keyboard and screen reader', () => {
             });
             cy.get('[data-testid="refresh-btn"]').click();
             cy.wait('@AvailableUpdatesResult');
+            // The forced check answers first, and the table shows the result of the query that follows it
+            cy.get('[data-testid="refresh-btn"]', {timeout: 30000}).should('not.have.attr', 'aria-busy');
             cy.get('[data-testid="modules-empty"]').should('contain.text', 'No module matches the filters.');
             chip('updates').should('contain.text', 'available only');
             openChip('updates');
@@ -854,6 +858,8 @@ describe('Module Management Community — keyboard and screen reader', () => {
             });
             cy.get('[data-testid="refresh-btn"]').click();
             cy.wait('@AvailableUpdatesResult');
+            // The forced check answers first, and the table shows the result of the query that follows it
+            cy.get('[data-testid="refresh-btn"]', {timeout: 30000}).should('not.have.attr', 'aria-busy');
             cy.get('[data-testid="modules-empty"]').should('contain.text', 'No module matches the filters.');
         });
 
@@ -878,10 +884,14 @@ describe('Module Management Community — keyboard and screen reader', () => {
             cy.then(() => {
                 isStarting = false;
             });
+            // Refresh does nothing while the page loads
+            cy.get('[data-testid="refresh-btn"]', {timeout: 30000}).should('not.have.attr', 'aria-busy');
             cy.get('[data-testid="refresh-btn"]').click();
             cy.wait('@InstalledModulesResult').then(() => {
                 expect(realStates, 'states of the installed modules').not.to.include('8');
             });
+            // The message shows once every query of the Refresh has answered
+            cy.get('[data-testid="refresh-btn"]', {timeout: 30000}).should('not.have.attr', 'aria-busy');
             cy.get('[data-testid="modules-empty"]').should('contain.text', 'No module matches the filters.');
             chip('state').should('contain.text', 'Starting');
             openChip('state');
@@ -994,7 +1004,6 @@ describe('Module Management Community — keyboard and screen reader', () => {
         });
 
         const updateAll = () => {
-            cy.get('[data-testid="more-actions-btn"]').click();
             cy.get('[data-testid="update-all-btn"]').click();
             cy.wait('@updateModules');
         };
@@ -1035,7 +1044,7 @@ describe('Module Management Community — keyboard and screen reader', () => {
             failField('storeModules', 'Store unreachable');
             cy.get('[data-testid="install-from-store-btn"]').click();
             cy.wait('@storeModulesFailure');
-            cy.get('[data-testid="install-from-store-dialog"] [role="alert"]')
+            cy.get('[data-testid="install-from-store-dialog"] [role="alert"]', {timeout: 15000})
                 .filter((_, el) => el.textContent.trim() !== '')
                 .should('have.length', 1)
                 .and('have.text', 'Failed to load the store module catalogue. Please try again.')
@@ -1052,7 +1061,7 @@ describe('Module Management Community — keyboard and screen reader', () => {
             });
             cy.get('[data-testid="install-from-store-btn"]').click();
             cy.wait('@storeModules');
-            cy.contains('[data-testid="install-from-store-dialog"] label', 'Cypress gamma').should('be.visible');
+            cy.contains('[data-testid="install-from-store-dialog"] label', 'Cypress gamma', {timeout: 15000}).should('be.visible');
 
             cy.get('[data-testid="install-from-store-dialog"] input[placeholder="Search modules by symbolic name…"]').type('alpha');
             cy.get('[data-testid="install-from-store-dialog"] [role="status"]').should('have.text', '1 module(s) shown');
@@ -1067,7 +1076,8 @@ describe('Module Management Community — keyboard and screen reader', () => {
             cy.contains('[data-testid="generate-script-dialog"] button', 'Generate script', {timeout: 15000}).should('not.be.disabled');
             countStatus().should('have.text', '');
 
-            search().type('graphql-dxm-provider');
+            // The dialog lists released versions only, and the provisioning installs a released jcontent
+            search().type('jcontent');
             countStatus().should('have.text', '1 module(s) shown');
             search().type('-no-such-bundle');
             countStatus().should('have.text', '0 module(s) shown');

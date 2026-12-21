@@ -42,7 +42,7 @@ const UNINSTALL_MUTATION = gql`mutation ($bundleId: Long!) {
 }`;
 
 /**
- * The actions of one bundle: icon buttons that show while the pointer is on the row,
+ * The actions of one bundle: icon buttons that always show,
  * and a ⋮ menu that lists the same actions with their labels.
  * The actions follow the state that the row shows, which the installed modules poll keeps fresh;
  * the bundle gives only its id, type and name.
@@ -170,7 +170,7 @@ const RowActions = ({bundle, state, refetch, refreshAllModules, hasUpdateAvailab
                 {actions.map(({key, Icon, label, color, onClick}) => (
                     <Button key={key}
                             variant="ghost"
-                            className={color === 'danger' ? menuStyles.dangerButton : undefined}
+                            className={{danger: menuStyles.dangerButton, accent: menuStyles.accentButton}[color]}
                             color={color || 'default'}
                             icon={<Icon/>}
                             aria-label={label}

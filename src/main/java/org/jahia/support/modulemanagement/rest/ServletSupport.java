@@ -1,5 +1,7 @@
 package org.jahia.support.modulemanagement.rest;
 
+import org.jahia.support.modulemanagement.DeploymentOutcome;
+
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
@@ -93,6 +95,17 @@ final class ServletSupport {
                 .replace("\n", "\\n")
                 .replace("\r", "\\r")
                 .replace("\t", "\\t") + "\"";
+    }
+
+    /** The JSON answer of an upload or an import: its message, and {@code skipped} when nothing was deployed. */
+    static String toJson(DeploymentOutcome outcome) {
+        return "{\"message\":" + toJsonString(outcome.getMessage())
+                + ",\"skipped\":" + outcome.isSkipped() + "}";
+    }
+
+    /** Whether the value of the {@code force} form field asks for a force update. */
+    static boolean isForceRequested(String value) {
+        return value != null && "true".equalsIgnoreCase(value.trim());
     }
 
     /**

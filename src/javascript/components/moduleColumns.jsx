@@ -1,4 +1,4 @@
-import React, {useEffect} from 'react';
+import React, {createContext, useContext, useEffect} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Chip, Loader, Typography} from '@jahia/moonstone';
 import * as PropTypes from 'prop-types';
@@ -21,6 +21,19 @@ const moduleShape = PropTypes.shape({
     jump: PropTypes.oneOf([...UPDATE_JUMPS, null])
 });
 
+/**
+ * What the cells read that changes while the page runs: the updates, the cluster mode and the handlers.
+ * The cells read it here and not from the columns, so a new value renders the cells again without
+ * mounting them again, and an open ⋮ menu of a row stays open during a refetch.
+ */
+export const ModuleColumnsContext = createContext({
+    updates: [],
+    isClustered: false,
+    onDependentUpdates: () => {},
+    onUpdate: () => {},
+    refreshAllModules: () => {}
+});
+
 const NameCell = ({module}) => {
     const {bundle} = useBundleRow(module);
     return (
@@ -33,8 +46,9 @@ const NameCell = ({module}) => {
 
 NameCell.propTypes = {module: moduleShape.isRequired};
 
-const AvailableCell = ({module, updates}) => {
+const AvailableCell = ({module}) => {
     const {t} = useTranslation('module-management-community');
+    const {updates} = useContext(ModuleColumnsContext);
     const {bundle} = useBundleRow(module);
     const dependents = dependentUpdatesOf(bundle, updates);
     // A major update may break a site: its chip takes the warning color
@@ -56,13 +70,11 @@ const AvailableCell = ({module, updates}) => {
     );
 };
 
-AvailableCell.propTypes = {
-    module: moduleShape.isRequired,
-    updates: PropTypes.array.isRequired
-};
+AvailableCell.propTypes = {module: moduleShape.isRequired};
 
-const StateCell = ({module, isClustered}) => {
+const StateCell = ({module}) => {
     const {t} = useTranslation('module-management-community');
+    const {isClustered} = useContext(ModuleColumnsContext);
     const {bundle} = useBundleRow(module);
     const clusterState = isClustered ? bundle?.clusterState : undefined;
     // The cluster state shows only when it differs from the state of this node.
@@ -87,10 +99,7 @@ const StateCell = ({module, isClustered}) => {
     );
 };
 
-StateCell.propTypes = {
-    module: moduleShape.isRequired,
-    isClustered: PropTypes.bool.isRequired
-};
+StateCell.propTypes = {module: moduleShape.isRequired};
 
 const ClusterNodesCell = ({module}) => {
     const {bundle, loading} = useBundleRow(module);
@@ -107,8 +116,9 @@ const ClusterNodesCell = ({module}) => {
 
 ClusterNodesCell.propTypes = {module: moduleShape.isRequired};
 
-const ActionsCell = ({module, updates, onDependentUpdates, onUpdate, refreshAllModules}) => {
+const ActionsCell = ({module}) => {
     const {t} = useTranslation('module-management-community');
+    const {updates, onDependentUpdates, onUpdate, refreshAllModules} = useContext(ModuleColumnsContext);
     const {bundle, error, loading, refetch} = useBundleRow(module);
 
     // The parent needs the dependent updates of a row for the updates filter and for Update all.
@@ -137,13 +147,7 @@ const ActionsCell = ({module, updates, onDependentUpdates, onUpdate, refreshAllM
     );
 };
 
-ActionsCell.propTypes = {
-    module: moduleShape.isRequired,
-    updates: PropTypes.array.isRequired,
-    onDependentUpdates: PropTypes.func.isRequired,
-    onUpdate: PropTypes.func.isRequired,
-    refreshAllModules: PropTypes.func.isRequired
-};
+ActionsCell.propTypes = {module: moduleShape.isRequired};
 
 /**
  * The label of a sortable column header: a button, as the DataTable header cell answers only a mouse click.
@@ -194,68 +198,80 @@ const SupportCell = ({module}) => {
 
 SupportCell.propTypes = {module: moduleShape.isRequired};
 
+const TypeCell = ({value}) => {
+    const {t} = useTranslation('module-management-community');
+    return <Typography variant="body">{typeLabel(t, value)}</Typography>;
+};
+
+TypeCell.propTypes = {value: PropTypes.string};
+
+// The DataTable may render a cell function as a component, so each one is defined once: a new
+// function at each render would be a new component type, and React would mount the cell again.
+const renderName = cell => <NameCell module={cell.data}/>;
+const renderType = cell => <TypeCell value={cell.value}/>;
+const renderSupport = cell => <SupportCell module={cell.data}/>;
+const renderVersion = cell => <Typography variant="body">{cell.value}</Typography>;
+const renderAvailable = cell => <AvailableCell module={cell.data}/>;
+const renderState = cell => <StateCell module={cell.data}/>;
+const renderClusterNodes = cell => <ClusterNodesCell module={cell.data}/>;
+const renderActions = cell => <ActionsCell module={cell.data}/>;
+
 /** The DataTable columns of the modules table. The Support, Available and Cluster columns show only when they hold data. */
-export const buildModuleColumns = ({t, updates, isClustered, hasSupport, sort, onDependentUpdates, onUpdate, refreshAllModules}) => [
+export const buildModuleColumns = ({t, hasUpdates, isClustered, hasSupport, sort}) => [
     {
         key: 'name',
         label: t('label.table.cells.name'),
         isSortable: true,
-        render: ({data}) => <NameCell module={data}/>
+        render: renderName
     },
     {
         key: 'type',
         label: t('label.table.cells.type'),
         isSortable: true,
         width: '140px',
-        render: ({value}) => <Typography variant="body">{typeLabel(t, value)}</Typography>
+        render: renderType
     },
     hasSupport && {
         key: 'support',
         label: t('label.table.cells.support'),
         isSortable: true,
         width: '140px',
-        render: ({data}) => <SupportCell module={data}/>
+        render: renderSupport
     },
     {
         key: 'version',
         label: t('label.table.cells.version'),
         isSortable: true,
         width: '180px',
-        render: ({value}) => <Typography variant="body">{value}</Typography>
+        render: renderVersion
     },
-    updates.length > 0 && {
+    hasUpdates && {
         key: 'available',
         label: t('label.table.cells.available'),
         isSortable: true,
         width: '240px',
-        render: ({data}) => <AvailableCell module={data} updates={updates}/>
+        render: renderAvailable
     },
     {
         key: 'state',
         label: isClustered ? t('label.table.cells.clusterstate') : t('label.table.cells.state'),
         isSortable: true,
         width: '200px',
-        render: ({data}) => <StateCell module={data} isClustered={isClustered}/>
+        render: renderState
     },
     isClustered && {
         key: 'clusterNodes',
         label: t('label.table.cells.cluster.nodes.state'),
         width: '300px',
         isScrollable: true,
-        render: ({data}) => <ClusterNodesCell module={data}/>
+        render: renderClusterNodes
     },
     {
         key: 'actions',
         label: t('label.table.actions.title'),
         width: '240px',
         align: 'right',
-        render: ({data}) => (
-            <ActionsCell module={data}
-                         updates={updates}
-                         refreshAllModules={refreshAllModules}
-                         onDependentUpdates={onDependentUpdates}
-                         onUpdate={onUpdate}/>
-        )
+        render: renderActions
     }
 ].filter(Boolean).map(column => (column.isSortable ? {
     ...column,
