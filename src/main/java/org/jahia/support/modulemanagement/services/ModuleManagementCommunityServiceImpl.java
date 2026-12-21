@@ -624,7 +624,9 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
      * empty result that says so
      */
     private boolean dropWhenTooOld(UpdatesSnapshot previous) {
-        if (!previous.storeUnreachableTooLong && isYoungerThan(previous.checkedAt, UNREACHABLE_STORE_MAX_AGE)) {
+        // No earlier time: a read that worked or a change of the modules emptied the cache, so the store just went down
+        if (!previous.storeUnreachableTooLong
+                && (previous.checkedAt == null || isYoungerThan(previous.checkedAt, UNREACHABLE_STORE_MAX_AGE))) {
             return false;
         }
         logger.warn("The store has been unreachable for more than {}: no update is shown until it answers again",
@@ -684,8 +686,8 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     }
 
     /**
-     * @param previous the snapshot before a forced check whose store read failed, whose time the check keeps; null
-     *                 for a check with the index of the last read
+     * @param previous the snapshot before a forced check whose store read failed, whose time the check keeps, or the
+     *                 current time when it has none; null for a check with the index of the last read
      */
     private Map<String, String> checkUpdates(boolean jahiaOnly, UpdatesSnapshot previous) {
         // Build into a local map and publish atomically once fully populated (thread-safe).
@@ -699,7 +701,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
         Map<String, String> published = Collections.unmodifiableMap(updates);
         // Publish map + timestamp together so readers never see a fresh map with a stale time.
-        Instant checkedAt = previous != null ? previous.checkedAt : Instant.now(clock);
+        Instant checkedAt = previous != null && previous.checkedAt != null ? previous.checkedAt : Instant.now(clock);
         updatesSnapshot.set(new UpdatesSnapshot(published, checked ? checkedAt : null, withMaven, previous != null));
         return published;
     }

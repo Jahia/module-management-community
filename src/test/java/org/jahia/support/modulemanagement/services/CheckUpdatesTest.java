@@ -296,6 +296,25 @@ public class CheckUpdatesTest {
     }
 
     @Test
+    public void aForcedCallWithTheStoreUnreachableAndNoEarlierCheckChecksWithTheKeptIndexNow() throws Exception {
+        // A read of the store that works empties the cache: no earlier check has a time
+        readOneModuleIndex();
+        service.storeJson = null;
+        Instant now = CHECK_TIME;
+        service.clock = Clock.fixed(now, ZoneOffset.UTC);
+
+        service.listAvailableUpdates(true, null, true);
+        assertTrue(service.isStoreUnreachable());
+        assertFalse("the store may have been down for a few seconds", service.isStoreUnreachableTooLong());
+        assertEquals(now, service.getLastUpdateTime());
+
+        service.clock = Clock.fixed(now.plus(Duration.ofMinutes(1)), ZoneOffset.UTC);
+        service.listAvailableUpdates(true, null, true);
+        assertFalse(service.isStoreUnreachableTooLong());
+        assertEquals("the next failed read keeps the time of this check", now, service.getLastUpdateTime());
+    }
+
+    @Test
     public void aResultOfAnUnreachableStoreOlderThanADayShowsNoUpdateWhileTheStoreIsDown() throws Exception {
         Instant checkedAt = CHECK_TIME;
         readOneModuleIndex();
