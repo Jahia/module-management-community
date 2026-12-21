@@ -142,7 +142,7 @@ public final class UpdateDependencyCheck {
         return targets;
     }
 
-    // not try-with-resources: close() would wait for a socket read that no interrupt stops; a fetch past the deadline ends in its daemon thread
+    // not try-with-resources: ExecutorService has no close() on Java 11, and from Java 19 close() waits for a socket read that no interrupt stops; a fetch past the deadline goes on in its daemon thread until its read times out
     @SuppressWarnings("java:S2095")
     private void fetch(Map<String, Callable<ModuleDependencies>> fetches, Map<String, String> urlsByName,
                        Map<String, ModuleDependencies> targets, Map<String, String> unchecked) throws IOException {

@@ -228,7 +228,7 @@ public class StoreIndexHttpFetcherTest {
             exchange.close();
         });
 
-        // Act: the exact shape of the vulnerable code, with no policy in the way.
+        // Act: the shape of the vulnerable code, with no policy in the way.
         HttpURLConnection connection = (HttpURLConnection) URI.create(baseUrl + "/unvalidated").toURL().openConnection();
         connection.setConnectTimeout(2_000);
         connection.setReadTimeout(2_000);

@@ -153,7 +153,7 @@ public final class StoreIndexHttpFetcher {
         try {
             URI base = new URI(currentUrl.trim());
             if (base.getRawPath() == null || base.getRawPath().isEmpty()) {
-                // URI.resolve appends a relative path to the host of a base with no path
+                // on Java 11, URI.resolve appends a relative path to the host of a base with no path (fixed in Java 17)
                 base = base.resolve("/");
             }
             return base.resolve(new URI(location.trim())).toURL().toExternalForm();
