@@ -7529,7 +7529,7 @@
           {
             "version": "3.0.4",
             "requiredVersion": "version-8.0.0.0",
-            "downloadUrl": "https://store-prod-jahia.aws-eu-west-1.j.jahia.com/cms/mavenproxy/private-app-store/org/jahia/community/modules/store-template/3.0.4/store-template-3.0.4.jar"
+            "downloadUrl": "https://store.jahia.com/cms/mavenproxy/private-app-store/org/jahia/community/modules/store-template/3.0.4/store-template-3.0.4.jar"
           },
           {
             "version": "3.1.0",

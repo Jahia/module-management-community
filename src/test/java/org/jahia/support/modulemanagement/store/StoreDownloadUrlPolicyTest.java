@@ -47,24 +47,31 @@ public class StoreDownloadUrlPolicyTest {
 
     @Test
     public void refusesAUrlThatDoesNotEndInTheFolderOfTheModuleAndItsVersion() {
-        assertFalse(isAllowed(MAVEN + "tools/2.0.0/tools-2.0.0.jar", "font-awesome", "6.5.0"));
+        assertFalse(isAllowed(MAVEN + "tools/6.5.0/tools-6.5.0.jar", "font-awesome", "6.5.0"));
         assertFalse(isAllowed(MAVEN + "font-awesome/6.4.0/font-awesome-6.4.0.jar", "font-awesome", "6.5.0"));
         assertFalse(isAllowed(MAVEN + "font-awesome/6.5.0/extra/font-awesome-6.5.0.jar", "font-awesome", "6.5.0"));
         assertFalse(isAllowed(MAVEN + "font-awesome/6.5.0/../../tools/2.0.0/tools-2.0.0.jar", "font-awesome", "6.5.0"));
         assertFalse(isAllowed(MAVEN + "font-awesome/6.5.0//font-awesome-6.5.0.jar", "font-awesome", "6.5.0"));
+        assertFalse(isAllowed(MAVEN + "./font-awesome/6.5.0/font-awesome-6.5.0.jar", "font-awesome", "6.5.0"));
         assertFalse(isAllowed("https://store.jahia.com/font-awesome-6.5.0.jar", "font-awesome", "6.5.0"));
+        assertFalse(isAllowed("https://store.jahia.com", "font-awesome", "6.5.0"));
     }
 
     @Test
     public void refusesAUrlThatIsNotAPlainHttpsPath() {
         String path = "/modules/font-awesome/6.5.0/font-awesome-6.5.0.jar";
         assertFalse(isAllowed("http://store.jahia.com" + path, "font-awesome", "6.5.0"));
+        assertFalse(isAllowed("http://xstore.jahia.com" + path, "font-awesome", "6.5.0"));
         assertFalse(isAllowed("https://user@store.jahia.com" + path, "font-awesome", "6.5.0"));
         assertFalse(isAllowed("https://store.jahia.com.example.com" + path, "font-awesome", "6.5.0"));
         assertFalse(isAllowed("https://store.jahia.com" + path + "?v=1", "font-awesome", "6.5.0"));
         assertFalse(isAllowed("https://store.jahia.com/modules/font-awesome/6.5.0/font%2Dawesome.jar", "font-awesome", "6.5.0"));
         assertFalse(isAllowed("https://store.jahia.com/modules/font-awesome/6.5.0/it's.jar", "font-awesome", "6.5.0"));
         assertFalse(isAllowed("https://store.jahia.com/modules/font-awesome/6.5.0/a.jar\nnext", "font-awesome", "6.5.0"));
+        assertFalse(isAllowed(MAVEN + "tools/2.0.0/tools-2.0.0.jar#/font-awesome/6.5.0/f.jar", "font-awesome", "6.5.0"));
+        assertFalse(isAllowed("https://store.jahia.com/modules/font-awesome/6.5.0/a\\b.jar", "font-awesome", "6.5.0"));
+        assertFalse(isAllowed("https://store.jahia.com/modules/font-awesome/6.5.0/a\"b.jar", "font-awesome", "6.5.0"));
+        assertFalse(isAllowed("https://store.jahia.com/modules/font-awesome/6.5.0/a\u007fb.jar", "font-awesome", "6.5.0"));
         assertFalse(isAllowed(null, "font-awesome", "6.5.0"));
     }
 

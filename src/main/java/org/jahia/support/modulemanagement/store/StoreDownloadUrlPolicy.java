@@ -23,7 +23,10 @@ import java.util.stream.Stream;
  */
 public final class StoreDownloadUrlPolicy {
 
-    /** Comma-separated host names, added to the Jahia Store, that a download URL may use. */
+    /**
+     * Comma-separated hosts, added to the Jahia Store, that a download URL may use. An entry matches the host and the
+     * port as the URL writes them, so a URL that writes a port, even 443, needs an entry with that port.
+     */
     public static final String ALLOWED_HOSTS_PROPERTY = "jahia.modulemanagement.storeDownload.allowedHosts";
 
     static final String STORE_HOST = "store.jahia.com";
@@ -32,15 +35,15 @@ public final class StoreDownloadUrlPolicy {
 
     private static final String STORE_OVER_HTTP = "http://" + STORE_HOST + "/";
 
-    /** A group id, a module name or a version, as the store lists them. */
+    /** A module name or a version, as the store lists them. */
     private static final Pattern COORDINATE = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._ -]*");
 
     private StoreDownloadUrlPolicy() {
     }
 
     /**
-     * Returns {@code true} when {@code value} is a group id, a module name or a version that the
-     * provisioning script and a Maven coordinate can hold as it is.
+     * Returns {@code true} when {@code value} is a module name or a version that the provisioning
+     * script can hold as it is.
      */
     public static boolean isCoordinate(String value) {
         return value != null && COORDINATE.matcher(value).matches();

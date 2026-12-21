@@ -4,6 +4,7 @@ import org.junit.Test;
 
 import java.lang.reflect.Field;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -25,7 +26,7 @@ public class StoreCatalogueTest {
         load(module("font-awesome",
                 version("6.5.0", MAVEN + "font-awesome/6.5.0/font-awesome-6.5.0.jar"),
                 version("6.6.0", "https://downloads.example.com/font-awesome-6.6.0.jar"),
-                version("6.7.0", MAVEN + "tools/2.0.0/tools-2.0.0.jar"),
+                version("6.7.0", MAVEN + "tools/6.7.0/tools-6.7.0.jar"),
                 version("6.4.0", ""),
                 version("6.3.0", "http://store.jahia.com/modules/mavenproxy/store/org/jahia/modules/font-awesome/6.3.0/font-awesome-6.3.0.jar")));
 
@@ -41,16 +42,17 @@ public class StoreCatalogueTest {
 
     @Test
     public void skipsAModuleWhoseNameIsNotOneTheStoreUses() throws Exception {
-        load(module("font-awesome\n- other", version("6.5.0", MAVEN + "font-awesome/6.5.0/font-awesome-6.5.0.jar")));
+        load(module("font+awesome", version("6.5.0", MAVEN + "font+awesome/6.5.0/font+awesome-6.5.0.jar")));
 
-        assertTrue(service.getStoreVersionsForBundle("font-awesome\n- other").isEmpty());
+        assertTrue(service.getStoreVersionsForBundle("font+awesome").isEmpty());
     }
 
     @Test
-    public void writesAQuoteOfAUrlTwiceInTheScript() {
-        String script = ModuleManagementCommunityServiceImpl.yamlQuoted("https://h/it's.jar");
+    public void theUpdateScriptWritesAQuoteOfAUrlTwice() {
+        String script = ModuleManagementCommunityServiceImpl.buildUpdateScript(Collections.singleton("m/1.0.0"),
+                Collections.singletonMap("m/1.0.0", "https://h/it's.jar"), key -> 80, 80, true, true);
 
-        assertEquals("https://h/it''s.jar", script);
+        assertTrue(script, script.contains("'https://h/it''s.jar'\n"));
     }
 
     @SuppressWarnings("unchecked")

@@ -169,7 +169,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
          */
         final List<String> versions;
         /**
-         * version → direct download URL (may be empty for some versions).
+         * version → download URL; each version of {@link #versions} has one that {@code StoreDownloadUrlPolicy} accepts.
          */
         final Map<String, String> downloadUrls;
         /**
@@ -793,11 +793,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                 return false;
             }
             String key = symbolicName + "/" + bundle.getVersion() + " : " + latestVersionStr;
-            // Prefer the direct download URL; fall back to an mvn: coordinate
-            String url = entry.downloadUrls.getOrDefault(
-                    latestVersionStr,
-                    MVN_PREFIX + entry.groupId + "/" + symbolicName + "/" + latestVersionStr);
-            updates.put(key, url);
+            updates.put(key, entry.downloadUrls.get(latestVersionStr));
             logger.debug("Store update found: {} {} → {}", symbolicName, bundle.getVersion(), latestVersionStr);
             return true;
         } catch (InvalidVersionSpecificationException e) {
@@ -985,8 +981,8 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             parseModules(modulesNode, index, notOffered);
         }
         if (!notOffered.isEmpty()) {
-            logger.warn("Store catalogue: {} module version(s) not offered, their download URL is not on an allowed host "
-                    + "or does not name the module and its version (JVM property {}): {}",
+            logger.warn("Store catalogue: {} module(s) or version(s) not offered, their name, version or download URL breaks "
+                    + "the rules of the README section Store download URLs (JVM property {}): {}",
                     notOffered.size(), StoreDownloadUrlPolicy.ALLOWED_HOSTS_PROPERTY, notOffered);
         }
         return index;
@@ -1000,7 +996,8 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             }
             String name = mod.path("name").asText(null);
             String groupId = mod.path("groupId").asText(null);
-            if (!StoreDownloadUrlPolicy.isCoordinate(name) || !StoreDownloadUrlPolicy.isCoordinate(groupId)) {
+            if (!StoreDownloadUrlPolicy.isCoordinate(name)) {
+                notOffered.add(String.valueOf(name));
                 continue;
             }
             // Module-level store page URL (same for all versions of this module)
@@ -1028,6 +1025,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         for (JsonNode vEntry : versionsNode) {
             String version = vEntry.path(VERSION).asText(null);
             if (!StoreDownloadUrlPolicy.isCoordinate(version)) {
+                notOffered.add(name + "/" + version);
                 continue;
             }
             String downloadUrl = StoreDownloadUrlPolicy.normalize(vEntry.path("downloadUrl").asText(null));
@@ -1731,11 +1729,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                 continue;
             }
 
-            String url = entry.downloadUrls.getOrDefault(
-                    version,
-                    MVN_PREFIX + entry.groupId + "/" + name + "/" + version
-            );
-            sb.append(YAML_URL_PREFIX).append(yamlQuoted(url)).append("'\n");
+            sb.append(YAML_URL_PREFIX).append(yamlQuoted(entry.downloadUrls.get(version))).append("'\n");
             included.add(name + "@" + version);
         }
 
@@ -1790,10 +1784,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             throw new DataFetchingException("Version '" + version + "' of module '" + symbolicName +
                     "' not found in store index");
         }
-        // Prefer the direct download URL; fall back to a Maven coordinate
-        String url = entry.downloadUrls.getOrDefault(
-                version,
-                MVN_PREFIX + entry.groupId + "/" + symbolicName + "/" + version);
+        String url = entry.downloadUrls.get(version);
 
         String yamlScript = YAML_INSTALL_OR_UPGRADE +
                 YAML_URL_PREFIX + yamlQuoted(url) + "'\n" +

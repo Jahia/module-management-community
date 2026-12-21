@@ -331,6 +331,10 @@ by setting the following on the Jahia JVM, which also permits plain `http`:
 -Djahia.modulemanagement.storeIndex.allowInternalHosts=true
 ```
 
+This property covers the catalogue alone. The mirror's module files must be served over `https`, from
+a host listed in `jahia.modulemanagement.storeDownload.allowedHosts`, as
+[Store download URLs](#store-download-urls) states.
+
 Installations using the default `https://store.jahia.com/...` URL are unaffected and need no change.
 
 A NAT64-wrapped **public** address (`64:ff9b::5db8:d822`) is still accepted, so an IPv6-only node
@@ -372,17 +376,29 @@ The module offers a version of the store catalogue only when its `downloadUrl` p
 - It holds no query, no fragment, no percent-encoding, no quote and no control character.
 
 A version with no `downloadUrl` is not offered. A `downloadUrl` that starts with
-`http://store.jahia.com/` moves to `https`, which the store also serves. The module logs the versions
-it does not offer at `WARN`, once per catalogue refresh.
+`http://store.jahia.com/` moves to `https`, which the store also serves. A module whose name holds
+other characters than letters, digits, `.`, `_`, `-` and spaces is not offered, nor a version that
+does. The module logs the modules and versions it does not offer at `WARN`, once per catalogue
+refresh.
 
 A catalogue that serves its files from another host, such as an internal store, names that host on
-the Jahia JVM. List several hosts with commas, and add the port when it is not 443:
+the Jahia JVM. List several hosts with commas. When the download URLs write a port, even 443, add it
+to the host:
 
 ```
 -Djahia.modulemanagement.storeDownload.allowedHosts=store.example.com,mirror.example.com:8443
 ```
 
 Like the property above, it is a system property, so the OSGi configuration of the module cannot set it.
+
+**Upgrade impact.** Before this rule, the module installed a version with no `downloadUrl` from its
+Maven coordinate. Two setups lose versions on upgrade:
+
+- A catalogue whose versions have no `downloadUrl`: give each version the URL of its file.
+- A mirror whose module files are on another host than `store.jahia.com`, or on plain `http`: serve
+  them over `https`, and name that host in `jahia.modulemanagement.storeDownload.allowedHosts`.
+
+Installations using the default `https://store.jahia.com/...` catalogue need no change.
 
 ## Contributing
 
