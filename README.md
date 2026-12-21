@@ -354,6 +354,28 @@ These are documented rather than closed. Each is a real limit of the control.
   console, JMX, another bundle, a provisioning script) or edit `karaf/etc/system.properties` can.
   Those are root-equivalent on the node.
 
+### Store download URLs
+
+The module offers a version of the store catalogue only when its `downloadUrl` passes these rules:
+
+- It uses `https`, on the host `store.jahia.com` or on a host that the JVM system property below names.
+- Its path ends with the folder of the module and of that version, then the file:
+  `…/<name>/<version>/<file>` or `…/<name>/<name>-<version>/<file>`.
+- It holds no query, no fragment, no percent-encoding, no quote and no control character.
+
+A version with no `downloadUrl` is not offered. A `downloadUrl` that starts with
+`http://store.jahia.com/` moves to `https`, which the store also serves. The module logs the versions
+it does not offer at `WARN`, once per catalogue refresh.
+
+A catalogue that serves its files from another host, such as an internal store, names that host on
+the Jahia JVM. List several hosts with commas, and add the port when it is not 443:
+
+```
+-Djahia.modulemanagement.storeDownload.allowedHosts=store.example.com,mirror.example.com:8443
+```
+
+Like the property above, it is a system property, so the OSGi configuration of the module cannot set it.
+
 ## Contributing
 
 Contributions are welcome! Please open issues or submit pull requests.

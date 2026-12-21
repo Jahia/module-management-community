@@ -62,7 +62,8 @@ public class StoreStatusTest {
     private static String module(String name, String status) {
         return "{\"jcrprimarytype\":\"jnt:forgeModule\",\"groupId\":\"org.jahia.modules\",\"name\":\"" + name + "\","
                 + status
-                + "\"versions\":[{\"version\":\"1.0.0\",\"requiredVersion\":\"version-8.2.0.0\",\"downloadUrl\":\"\"}]}";
+                + "\"versions\":[{\"version\":\"1.0.0\",\"requiredVersion\":\"version-8.2.0.0\",\"downloadUrl\":"
+                + "\"https://store.jahia.com/modules/" + name + "/1.0.0/" + name + "-1.0.0.jar\"}]}";
     }
 
     private static Bundle bundle(String symbolicName) {
