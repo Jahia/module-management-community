@@ -37,11 +37,16 @@ final class LocalBundleInstaller {
     /**
      * Installs an uploaded module as {@code installOrUpgradeBundle} does: starts it, removes its
      * older versions, and skips it when the same release or a more recent version is installed.
+     * With {@code forceUpdate}, the same release is reinstalled, as the provisioning option does;
+     * a more recent installed version still skips it.
      */
-    SnapshotBundleInstaller.Result installUpload(File file) throws IOException {
+    SnapshotBundleInstaller.Result installUpload(File file, boolean forceUpdate) throws IOException {
         Map<String, Object> options = new HashMap<>();
         options.put(AUTO_START, Boolean.TRUE);
         options.put(UNINSTALL_PREVIOUS_VERSION, Boolean.TRUE);
+        if (forceUpdate) {
+            options.put(SnapshotBundleInstaller.FORCE_UPDATE, Boolean.TRUE);
+        }
         return install(file, SnapshotBundleInstaller.INSTALL_OR_UPGRADE_BUNDLE, options);
     }
 

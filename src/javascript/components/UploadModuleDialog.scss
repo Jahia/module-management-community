@@ -100,9 +100,38 @@
     background-color: var(--moon-color-success_plain20);
 }
 
+/* A11y: dark amber text on the light warning background (6.69:1); the warning yellow is unreadable on white */
+.statusWarning {
+    color: var(--moon-color-warning_dark);
+
+    border: 1px solid var(--moon-color-warning);
+    background-color: var(--moon-color-warning_plain20);
+}
+
+.warningIcon {
+    display: inline-flex;
+
+    color: var(--moon-color-warning_dark);
+    vertical-align: middle;
+}
+
 .statusError {
     border: 1px solid var(--moon-color-danger);
     background-color: var(--moon-color-danger_plain20);
+}
+
+.forceGroup {
+    display: flex;
+    flex-direction: column;
+    gap: var(--moon-spacing-nano);
+}
+
+.forceLabel {
+    display: flex;
+    gap: var(--moon-spacing-small);
+    align-items: center;
+
+    cursor: pointer;
 }
 
 .helperText {

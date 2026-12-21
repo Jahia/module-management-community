@@ -10,9 +10,9 @@
  * Section 12 deploys two versions of one small sample Jahia module, built in the browser by
  * support/snapshotArchive.ts, through the Upload dialog.
  */
-import {sampleBundle} from '../support/snapshotArchive';
-import {deployFromUploadDialog} from '../support/moduleUpload';
-import {BUNDLE_ACTIVE, waitForInstalledVersions} from '../support/installedModules';
+import {buildArchive, sampleBundle} from '../support/snapshotArchive';
+import {deployFromUploadDialog, forceRetryFromUploadDialog} from '../support/moduleUpload';
+import {BUNDLE_ACTIVE, manifestHeader, waitForInstalledVersions, waitForManifestHeader} from '../support/installedModules';
 
 describe('Upload / Download module functionality', () => {
     const adminPath = '/jahia/administration/module-management-community';
@@ -229,6 +229,133 @@ describe('Upload / Download module functionality', () => {
     });
 
     // ===========================================================================
+    // 12b. UPLOAD AN INSTALLED VERSION: SKIPPED AS A WARNING, THEN FORCED
+    // ===========================================================================
+
+    describe('Upload of an installed version: skipped as a warning, reinstalled with Force update', () => {
+        const REUPLOAD_MODULE = 'org.jahia.test.upload-again';
+        const REUPLOAD_VERSION = '2.0.0';
+        const FILE_NAME = `${REUPLOAD_MODULE}-${REUPLOAD_VERSION}.jar`;
+        // Two builds of the same version, told apart by a manifest header
+        const BUILD_HEADER = 'X-Upload-Build';
+        const build = (name: string) => sampleBundle(REUPLOAD_MODULE, REUPLOAD_VERSION, 'module', [`${BUILD_HEADER}: ${name}`]);
+
+        const removeReuploadModule = () => uninstallModule(REUPLOAD_MODULE, REUPLOAD_VERSION);
+
+        before(removeReuploadModule);
+        after(removeReuploadModule);
+
+        it('deploys the first build of the version', () => {
+            visitPage();
+            openUploadDialog();
+            deployFromUploadDialog(FILE_NAME, build('first')).then(answer => {
+                expect(answer.status).to.equal(200);
+                expect(answer.skipped).to.equal(false);
+            });
+            waitForInstalledVersions(REUPLOAD_MODULE, [`${REUPLOAD_VERSION}:${BUNDLE_ACTIVE}`]);
+            waitForManifestHeader(REUPLOAD_MODULE, REUPLOAD_VERSION, BUILD_HEADER, 'first');
+        });
+
+        it('answers skipped and shows a warning, not a success, when the same version is uploaded again', () => {
+            visitPage();
+            openUploadDialog();
+            deployFromUploadDialog(FILE_NAME, build('second')).then(answer => {
+                expect(answer.status).to.equal(200);
+                expect(answer.skipped).to.equal(true);
+                expect(answer.message).to.equal(`Module ${FILE_NAME} is already installed in this version or a more recent one`);
+            });
+            cy.get('[data-testid="upload-module-dialog"]').within(() => {
+                cy.get('[role="status"]').should('have.attr', 'data-status', 'skipped')
+                    .and('contain.text', 'Not deployed:')
+                    .and('not.contain.text', '✅');
+                cy.get('[role="status"] [role="img"]').should('have.attr', 'aria-label', 'Warning');
+                cy.get('[role="alert"]').should('not.contain.text', 'Not deployed:');
+                cy.get('[data-focus="close"]').should('have.focus').click();
+            });
+            cy.get('[data-testid="upload-module-dialog"]').should('not.exist');
+            cy.contains('Not deployed:').should('be.visible');
+            cy.contains('Module deployed successfully').should('not.exist');
+            // The installed bundle is still the first build
+            manifestHeader(REUPLOAD_MODULE, REUPLOAD_VERSION, BUILD_HEADER).should('equal', 'first');
+        });
+
+        it('offers Force update in the jar and zip modes only, unchecked after a mode change', () => {
+            visitPage();
+            openUploadDialog();
+            cy.get('[data-testid="upload-module-dialog"]').within(() => {
+                cy.get('[data-testid="upload-force-update"]').should('not.be.checked').check();
+                cy.get('[data-testid="upload-force-update"]').should('have.attr', 'aria-describedby').then(id => {
+                    cy.get(`#${id}`).should('contain.text', 'Redeploys even when this version is already installed');
+                });
+                cy.contains('label', 'Force update (reinstall the same version)').should('be.visible');
+                cy.get('input[type="radio"][value="zip"]').click();
+                cy.get('[data-testid="upload-force-update"]').should('not.be.checked');
+                cy.get('input[type="radio"][value="yaml"]').click();
+                cy.get('[data-testid="upload-force-update"]').should('not.exist');
+                cy.contains('set forceUpdate: true in the script').should('be.visible');
+            });
+        });
+
+        it('reinstalls the same version when Force update is checked', () => {
+            visitPage();
+            openUploadDialog();
+            deployFromUploadDialog(FILE_NAME, build('second'), true).then(answer => {
+                expect(answer.status).to.equal(200);
+                expect(answer.skipped).to.equal(false);
+                expect(answer.message).to.equal(`Module ${FILE_NAME} deployed successfully`);
+            });
+            // The bundle now holds the second build, and runs
+            waitForManifestHeader(REUPLOAD_MODULE, REUPLOAD_VERSION, BUILD_HEADER, 'second');
+            waitForInstalledVersions(REUPLOAD_MODULE, [`${REUPLOAD_VERSION}:${BUNDLE_ACTIVE}`]);
+        });
+
+        /** Uploads a build that is skipped, then presses "Force update and retry" in the result */
+        const skipThenForceRetry = (fileName: string, contents: Buffer, deployedMessage: string) => {
+            visitPage();
+            openUploadDialog();
+            deployFromUploadDialog(fileName, contents).then(answer => {
+                expect(answer.skipped).to.equal(true);
+            });
+            cy.get('[data-testid="upload-module-dialog"]').within(() => {
+                cy.get('[role="status"]').should('have.attr', 'data-status', 'skipped');
+                cy.contains('button', 'Force update and retry').should('be.visible')
+                    .and('have.attr', 'data-testid', 'upload-force-retry')
+                    .and('not.have.attr', 'disabled');
+                cy.get('[role="status"]').should('contain.text', 'use Force update and retry');
+            });
+            forceRetryFromUploadDialog().then(answer => {
+                expect(answer.status).to.equal(200);
+                expect(answer.skipped).to.equal(false);
+                expect(answer.message).to.equal(deployedMessage);
+            });
+            // The result is announced in the status region, and focus moves to its Close button
+            cy.get('[data-testid="upload-module-dialog"]').within(() => {
+                cy.get('[role="status"]').should('have.attr', 'data-status', 'success')
+                    .and('contain.text', deployedMessage);
+                cy.get('[data-testid="upload-force-retry"]').should('not.exist');
+                cy.get('[data-focus="close"]').should('have.focus').click();
+            });
+        };
+
+        it('offers Force update and retry after a skipped jar upload, and reinstalls the same file with it', () => {
+            skipThenForceRetry(FILE_NAME, build('third'), `Module ${FILE_NAME} deployed successfully`);
+            waitForManifestHeader(REUPLOAD_MODULE, REUPLOAD_VERSION, BUILD_HEADER, 'third');
+            waitForInstalledVersions(REUPLOAD_MODULE, [`${REUPLOAD_VERSION}:${BUNDLE_ACTIVE}`]);
+        });
+
+        it('offers Force update and retry after a skipped archive import, and reimports the same archive with it', () => {
+            const archiveName = 'upload-again-snapshot.zip';
+            const archive = buildArchive([
+                {name: `bundles/${FILE_NAME}`, data: build('fourth')},
+                {name: 'provisioning.yaml', data: ['- installBundle:', `  - url: '\${archiveRoot}/bundles/${FILE_NAME}'`, '  autoStart: true', ''].join('\n')}
+            ]);
+            skipThenForceRetry(archiveName, archive, `Archive '${archiveName}' imported successfully (1 bundle(s) deployed, 0 already installed)`);
+            waitForManifestHeader(REUPLOAD_MODULE, REUPLOAD_VERSION, BUILD_HEADER, 'fourth');
+            waitForInstalledVersions(REUPLOAD_MODULE, [`${REUPLOAD_VERSION}:${BUNDLE_ACTIVE}`]);
+        });
+    });
+
+    // ===========================================================================
     // 13. EXPORT / SNAPSHOT DIALOG — UI structure
     // ===========================================================================
 
@@ -384,6 +511,25 @@ describe('Upload / Download module functionality', () => {
             });
         });
 
+        it('"Download archive" downloads a non-empty archive from the server', () => {
+            visitPage();
+            cy.intercept('GET', '**/modules/module-management-community/export*').as('exportDownload');
+            openExportDialog();
+            cy.get('[data-testid="export-modules-dialog"]').within(() => {
+                // Without the JAR files the archive stays small
+                cy.get('[data-testid="embed-all-toggle"]').click({force: true});
+                cy.contains('button', 'Download archive').click();
+            });
+            cy.wait('@exportDownload', {timeout: 60000}).its('response.statusCode').should('equal', 200);
+            cy.get('[data-testid="export-modules-dialog"]', {timeout: 60000}).should('not.exist');
+            const fileName = `module-snapshot-${new Date().toISOString().split('T')[0]}.zip`;
+            cy.readFile(`${Cypress.config('downloadsFolder')}/${fileName}`, 'binary', {timeout: 30000}).should(archive => {
+                expect(archive.length, 'size of the archive').to.be.greaterThan(22);
+                // A zip file starts with the local file header signature
+                expect(archive.slice(0, 2), 'zip signature').to.equal('PK');
+            });
+        });
+
         it('export URL contains embedAll=false when embed toggle is turned off', () => {
             visitPage();
             stubExport();
@@ -519,7 +665,8 @@ describe('Upload / Download module functionality', () => {
             openResultDialog();
             cy.get('[data-testid="dryrun-result-dialog"]').within(() => {
                 cy.contains('YAML').should('be.visible');
-                cy.get('pre').scrollIntoView().should('exist').and('not.be.empty');
+                cy.get('pre').scrollIntoView();
+                cy.get('pre').should('exist').and('not.be.empty');
             });
         });
 

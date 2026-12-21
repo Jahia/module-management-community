@@ -78,11 +78,29 @@
     padding: var(--moon-spacing-small) calc(var(--moon-spacing-small) + var(--moon-spacing-nano)) 0;
 }
 
-.updateSummaryDate {
-    margin-left: auto;
+// A button with aria-disabled keeps its focus, so it takes the look of a disabled outlined button by hand.
+.unavailableButton.unavailableButton[aria-disabled='true'] {
+    color: var(--moon-color-gray_dark);
+
+    border-color: var(--moon-color-gray);
+    background-color: transparent;
+    cursor: not-allowed;
 }
 
-/* Row actions: the icon buttons show while the pointer is on the row or the focus is in it, and the ⋮ menu always shows. */
+.lastUpdate {
+    align-self: center;
+    margin-right: var(--moon-spacing-small);
+
+    white-space: nowrap;
+}
+
+/* The warning of the update limit keeps its height in the flex column of the table area. */
+.limitBanner {
+    flex: none;
+    margin: var(--moon-spacing-small) calc(var(--moon-spacing-small) + var(--moon-spacing-nano)) 0;
+}
+
+/* Row actions: the icon buttons and the ⋮ menu always show. */
 .rowActions {
     display: flex;
     gap: var(--moon-spacing-nano);
@@ -93,20 +111,6 @@
 .hoverActions {
     display: flex;
     align-items: center;
-
-    opacity: 0;
-}
-
-.row:hover .hoverActions,
-.row:focus-within .hoverActions {
-    opacity: 1;
-}
-
-/* A touch screen has no hover, so the actions always show there instead of taking a tap while unseen. */
-@media (hover: none) {
-    .hoverActions {
-        opacity: 1;
-    }
 }
 
 /* A flex box drops the line box of an inline span, so the button sits in the middle of the row. */
