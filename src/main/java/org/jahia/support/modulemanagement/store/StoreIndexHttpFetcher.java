@@ -7,7 +7,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
-import java.net.URL;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
@@ -128,7 +129,7 @@ public final class StoreIndexHttpFetcher {
     }
 
     private static HttpURLConnection open(String url, String accept) throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection connection = (HttpURLConnection) URI.create(url.trim()).toURL().openConnection();
         // Redirects are followed by this class so every hop goes back through the policy.
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
@@ -150,8 +151,13 @@ public final class StoreIndexHttpFetcher {
             throw new IOException("Store fetch got a redirect without a Location header from " + currentUrl);
         }
         try {
-            return new URL(new URL(currentUrl), location.trim()).toExternalForm();
-        } catch (MalformedURLException e) {
+            URI base = new URI(currentUrl.trim());
+            if (base.getRawPath() == null || base.getRawPath().isEmpty()) {
+                // URI.resolve appends a relative path to the host of a base with no path
+                base = base.resolve("/");
+            }
+            return base.resolve(new URI(location.trim())).toURL().toExternalForm();
+        } catch (URISyntaxException | IllegalArgumentException | MalformedURLException e) {
             throw new IOException("Store fetch got an unusable redirect Location '" + location
                     + "' from " + currentUrl, e);
         }

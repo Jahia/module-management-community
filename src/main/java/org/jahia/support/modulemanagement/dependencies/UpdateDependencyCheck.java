@@ -36,6 +36,7 @@ public final class UpdateDependencyCheck {
     private static final int MAX_PARALLEL_FETCHES = 4;
     private static final int MAX_CACHED_MANIFESTS = 512;
     private static final Duration FETCH_DEADLINE = Duration.ofMinutes(2);
+    private static final String NOT_CHECKED = "the dependencies of %s were not checked: ";
 
     /** The updates to skip and the updates applied unchecked, each with its reason, by update key. */
     public static final class Outcome {
@@ -125,7 +126,7 @@ public final class UpdateDependencyCheck {
         Map<String, Callable<ModuleDependencies>> fetches = new LinkedHashMap<>();
         urlsByName.forEach((name, url) -> {
             if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) {
-                unchecked.put(name, "the dependencies of " + name + " were not checked: " + url + " is not an http(s) URL");
+                unchecked.put(name, String.format(NOT_CHECKED, name) + url + " is not an http(s) URL");
                 return;
             }
             ModuleDependencies cached = cache.get(url);
@@ -141,9 +142,10 @@ public final class UpdateDependencyCheck {
         return targets;
     }
 
+    // not try-with-resources: close() would wait for a socket read that no interrupt stops; a fetch past the deadline ends in its daemon thread
+    @SuppressWarnings("java:S2095")
     private void fetch(Map<String, Callable<ModuleDependencies>> fetches, Map<String, String> urlsByName,
                        Map<String, ModuleDependencies> targets, Map<String, String> unchecked) throws IOException {
-        // an interrupt cannot stop a socket read: a fetch past the deadline goes on in its daemon thread until a read times out
         ExecutorService executor = Executors.newFixedThreadPool(Math.min(MAX_PARALLEL_FETCHES, fetches.size()), task -> {
             Thread thread = new Thread(task, "module-management-community-manifest-fetch");
             thread.setDaemon(true);
@@ -154,29 +156,32 @@ public final class UpdateDependencyCheck {
             List<Future<ModuleDependencies>> results = executor.invokeAll(fetches.values(), deadline.toMillis(), TimeUnit.MILLISECONDS);
             for (int i = 0; i < names.size(); i++) {
                 String name = names.get(i);
-                String url = urlsByName.get(name);
-                try {
-                    ModuleDependencies dependencies = results.get(i).get();
-                    cache.put(url, dependencies);
-                    targets.put(name, dependencies);
-                } catch (CancellationException e) {
-                    unchecked.put(name, "the dependencies of " + name + " were not checked: reading " + url
-                            + " took more than " + deadline.getSeconds() + " s");
-                } catch (ExecutionException e) {
-                    Throwable cause = e.getCause();
-                    if (!(cause instanceof IOException || cause instanceof IllegalArgumentException)) {
-                        throw new IllegalStateException("Cannot check the dependencies of " + name, cause);
-                    }
-                    logger.debug("Cannot read the manifest of {}", url, cause);
-                    unchecked.put(name, "the dependencies of " + name + " were not checked: cannot read the manifest of "
-                            + url + ": " + cause);
-                }
+                collect(name, urlsByName.get(name), results.get(i), targets, unchecked);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted while checking the dependencies of " + fetches.keySet(), e);
         } finally {
             executor.shutdownNow();
+        }
+    }
+
+    private void collect(String name, String url, Future<ModuleDependencies> result,
+                         Map<String, ModuleDependencies> targets, Map<String, String> unchecked) throws InterruptedException {
+        try {
+            ModuleDependencies dependencies = result.get();
+            cache.put(url, dependencies);
+            targets.put(name, dependencies);
+        } catch (CancellationException e) {
+            unchecked.put(name, String.format(NOT_CHECKED, name) + "reading " + url
+                    + " took more than " + deadline.getSeconds() + " s");
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (!(cause instanceof IOException || cause instanceof IllegalArgumentException)) {
+                throw new IllegalStateException("Cannot check the dependencies of " + name, cause);
+            }
+            logger.debug("Cannot read the manifest of {}", url, cause);
+            unchecked.put(name, String.format(NOT_CHECKED, name) + "cannot read the manifest of " + url + ": " + cause);
         }
     }
 }

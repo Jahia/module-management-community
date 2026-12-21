@@ -128,7 +128,7 @@ public final class StoreIndexUrlValidator {
      * A label that merely starts with a zero but is not all digits, such as {@code 0cdn}, is a
      * perfectly ordinary host name and is left alone.
      */
-    private static final Pattern AMBIGUOUS_OCTAL_LABEL = Pattern.compile("0[0-9]+");
+    private static final Pattern AMBIGUOUS_OCTAL_LABEL = Pattern.compile("0\\d+");
 
     private StoreIndexUrlValidator() {
         // utility class
@@ -161,13 +161,14 @@ public final class StoreIndexUrlValidator {
      */
     public static void validate(String candidate) throws StoreIndexUrlRejectedException {
         String host = validateSyntax(candidate);
+        String url = candidate.trim();
         if (isInternalHostsAllowed()) {
             logger.warn("Store URL '{}' bypasses the egress policy because {} is enabled — "
                             + "the module will issue requests to an internal or unencrypted endpoint",
-                    candidate.trim(), ALLOW_INTERNAL_HOSTS_PROPERTY);
+                    url, ALLOW_INTERNAL_HOSTS_PROPERTY);
             return;
         }
-        validateResolvedAddresses(candidate.trim(), host);
+        validateResolvedAddresses(url, host);
     }
 
     /**
