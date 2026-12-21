@@ -27,6 +27,8 @@ services:
             - JAHIA_URL=http://jahia:8080
             - NEXUS_USERNAME=${NEXUS_USERNAME}
             - NEXUS_PASSWORD=${NEXUS_PASSWORD}
+            # The Cypress config file env.run.sh runs, relative to tests/; empty runs cypress.config.ts.
+            - TESTS_PROFILE=${TESTS_PROFILE:-}
         networks:
             - stack
 networks:

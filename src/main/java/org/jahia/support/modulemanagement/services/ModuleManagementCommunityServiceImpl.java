@@ -40,6 +40,7 @@ import org.jahia.services.templates.JahiaTemplateManagerService;
 import org.jahia.services.usermanager.JahiaUser;
 import org.jahia.services.usermanager.JahiaUserManagerService;
 import org.jahia.settings.SettingsBean;
+import org.jahia.support.modulemanagement.DeploymentOutcome;
 import org.jahia.support.modulemanagement.ExportOptions;
 import org.jahia.support.modulemanagement.ModuleManagementCommunityService;
 import org.jahia.support.modulemanagement.UpdateModulesResult;
@@ -74,6 +75,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
@@ -221,6 +223,11 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
      *     <li>a map with a time: the cache answers the calls of the next two hours, and {@code withMaven}
      *     says whether it also answers a call with {@code jahiaOnly} false.</li>
      * </ul>
+     * A snapshot with {@code storeUnreachable} comes from a read of the store that failed: it compared the modules with
+     * the index of an earlier read, keeps the time of the previous check, and answers the calls that are not forced
+     * while that time is less than {@link #UNREACHABLE_STORE_MAX_AGE} old. Past that age, or with no time, a failed
+     * read publishes an empty map with {@code storeUnreachableTooLong}, which answers the calls that are not forced
+     * until a read of the store works.
      * The {@code updates} map is always a fully-built unmodifiable map. Per Sonar S3077 the reference is
      * held in an {@link AtomicReference} rather than a plain volatile field.
      */
@@ -229,20 +236,38 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         final Instant checkedAt;
         /** True when the check also compared the plain OSGi bundles against Maven: {@code jahiaOnly} false, and Maven was available. */
         final boolean withMaven;
+        /** True when a read of the store index failed, so the check kept the index of an earlier read. */
+        final boolean storeUnreachable;
+        /** True when the store has been unreachable past {@link #UNREACHABLE_STORE_MAX_AGE}: the map is empty. */
+        final boolean storeUnreachableTooLong;
 
-        UpdatesSnapshot(Map<String, String> updates, Instant checkedAt, boolean withMaven) {
+        UpdatesSnapshot(Map<String, String> updates, Instant checkedAt, boolean withMaven, boolean storeUnreachable) {
+            this(updates, checkedAt, withMaven, storeUnreachable, false);
+        }
+
+        UpdatesSnapshot(Map<String, String> updates, Instant checkedAt, boolean withMaven, boolean storeUnreachable,
+                        boolean storeUnreachableTooLong) {
             this.updates = updates;
             this.checkedAt = checkedAt;
             this.withMaven = withMaven;
+            this.storeUnreachable = storeUnreachable;
+            this.storeUnreachableTooLong = storeUnreachableTooLong;
         }
     }
 
     /**
      * The empty/not-populated snapshot: no updates map, no check timestamp.
      */
-    private static final UpdatesSnapshot EMPTY_SNAPSHOT = new UpdatesSnapshot(null, null, false);
+    private static final UpdatesSnapshot EMPTY_SNAPSHOT = new UpdatesSnapshot(null, null, false, false);
+
+    /** How long a check answers the calls that are not forced. */
+    private static final Duration UPDATES_CACHE_WINDOW = Duration.ofHours(2);
+    /** How long the result of a check is shown while the store does not answer. */
+    private static final Duration UNREACHABLE_STORE_MAX_AGE = Duration.ofHours(24);
 
     private final AtomicReference<UpdatesSnapshot> updatesSnapshot = new AtomicReference<>(EMPTY_SNAPSHOT);
+    /** The clock of the check times; a test sets its own. */
+    Clock clock = Clock.systemUTC();
     private final UpdateDependencyCheck dependencyCheck = new UpdateDependencyCheck(
             url -> ModuleDependencies.fromManifest(StoreIndexHttpFetcher.fetchManifest(url)));
     private BundleContext bundleContext;
@@ -353,11 +378,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             return new UpdateModulesResult(Collections.emptySet(), null);
         }
 
-        if (!forceUpdateAll && (maxModulesToUpdate > 0 && updates.size() >= maxModulesToUpdate)) {
-            logger.warn("Found {} modules with updates, consider reviewing the list before proceeding", updates.size());
-            throw new DataFetchingException("Found " + updates.size() +
-                    " modules with updates, please refine filters or run in dryRun mode");
-        }
+        String limitWarning = checkUpdateLimit(updates.size(), maxModulesToUpdate, forceUpdateAll, dryRun);
 
         if (logger.isInfoEnabled()) {
             logger.info("Updating modules: {}", String.join(", ", updates));
@@ -371,7 +392,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         }
         updates = plan.updates;
         if (updates.isEmpty()) {
-            return new UpdateModulesResult(Collections.emptySet(), null, skipped);
+            return new UpdateModulesResult(Collections.emptySet(), null, skipped, Collections.emptyMap(), limitWarning);
         }
         String yamlScript = buildUpdateScript(updates, currentUpdates, ModuleManagementCommunityServiceImpl::startLevelOf,
                 settingsBean.getModuleStartLevel(), autostart, uninstallPrevious);
@@ -388,7 +409,34 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             logger.info("Dry run mode enabled, not executing provisioning script:\n{}", yamlScript);
         }
 
-        return new UpdateModulesResult(updates, yamlScript, skipped, plan.dependencies.getUnchecked());
+        return new UpdateModulesResult(updates, yamlScript, skipped, plan.dependencies.getUnchecked(), limitWarning);
+    }
+
+    @Override
+    public int getMaxModulesToUpdate() {
+        return maxModulesToUpdate;
+    }
+
+    /**
+     * Refuses an update of more modules than the limit, unless it is forced; a dry run above the limit runs, with a
+     * warning that the real run would be refused.
+     *
+     * @param updates            the number of modules that the update would update
+     * @param maxModulesToUpdate the limit, 0 for no limit
+     * @return the warning of a dry run above the limit, or null
+     * @throws DataFetchingException when a real update is above the limit and not forced
+     */
+    String checkUpdateLimit(int updates, int maxModulesToUpdate, boolean forceUpdateAll, boolean dryRun) {
+        if (forceUpdateAll || maxModulesToUpdate <= 0 || updates <= maxModulesToUpdate) {
+            return null;
+        }
+        String excess = "Found " + updates + " modules with updates, more than the limit of " + maxModulesToUpdate + " (maxModulesToUpdate)";
+        if (dryRun) {
+            return "Warning: the real run will be refused. " + excess +
+                    ": raise the limit, or, as a super administrator, force the update.";
+        }
+        logger.warn("Found {} modules with updates, more than the limit of {}", updates, maxModulesToUpdate);
+        throw new DataFetchingException(excess + ": please refine the filters, or raise the limit");
     }
 
     /** The updates that go in the script, sorted, and the outcome of the dependency check of the batch. */
@@ -503,7 +551,8 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
      *
      * @param jahiaOnly   If true, only Jahia modules (module / system / templatesSet) are checked.
      * @param filters     Optional regex patterns to restrict which modules are checked.
-     * @param forceUpdate When true, bypass the 2-hour result cache.
+     * @param forceUpdate When true, bypass the 2-hour result cache and read the store index again. When the store
+     *                    does not answer, the check keeps the current index and the time of the previous check.
      * @return Set of update keys in the form {@code symbolicName/currentVersion : latestVersion}.
      */
     @Override
@@ -513,10 +562,14 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         UpdatesSnapshot snapshot = updatesSnapshot.get();
         Map<String, String> cached = snapshot.updates;
         Instant checkedAt = snapshot.checkedAt;
-        // A check of the Jahia modules alone does not answer a call that also asks for the plain bundles.
-        if (!forceUpdate && (jahiaOnly || snapshot.withMaven)
-                && (checkedAt != null && Instant.now().minus(Duration.ofHours(2)).isBefore(checkedAt) && cached != null)) {
-            logger.info("Module updates is cached until {}", checkedAt.plus(Duration.ofHours(2)));
+        if (!forceUpdate && answersWhileStoreUnreachable(snapshot, jahiaOnly)) {
+            logger.info("Module updates of the last check whose store read failed, at {}", checkedAt);
+            return keepJahiaModules(selectUpdates(cached, filters, patterns), jahiaOnly);
+        }
+        if (!forceUpdate && answersFromCache(snapshot, jahiaOnly)) {
+            if (logger.isInfoEnabled()) {
+                logger.info("Module updates is cached until {}", checkedAt.plus(UPDATES_CACHE_WINDOW));
+            }
             return keepJahiaModules(selectUpdates(cached, filters, patterns), jahiaOnly);
         }
 
@@ -528,8 +581,58 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             return Collections.emptySet();
         }
 
+        // A forced check reads the store index again, so it sees a version that the store published since the last read.
+        // A check after a failed read tries the store again.
+        if ((forceUpdate || snapshot.storeUnreachable) && !reloadStoreIndex()) {
+            Map<String, String> published = checkWithoutTheStore(jahiaOnly, snapshot);
+            return keepJahiaModules(selectUpdates(published, filters, patterns), jahiaOnly);
+        }
         Map<String, String> published = checkUpdates(jahiaOnly);
         return keepJahiaModules(selectUpdates(published, filters, patterns), jahiaOnly);
+    }
+
+    /**
+     * A check of the Jahia modules alone does not answer a call that also asks for the plain bundles.
+     */
+    private boolean answersFromCache(UpdatesSnapshot snapshot, boolean jahiaOnly) {
+        return !snapshot.storeUnreachable && snapshot.updates != null && (jahiaOnly || snapshot.withMaven)
+                && isYoungerThan(snapshot.checkedAt, UPDATES_CACHE_WINDOW);
+    }
+
+    private boolean answersWhileStoreUnreachable(UpdatesSnapshot snapshot, boolean jahiaOnly) {
+        if (!snapshot.storeUnreachable || snapshot.updates == null) {
+            return false;
+        }
+        return snapshot.storeUnreachableTooLong
+                || ((jahiaOnly || snapshot.withMaven) && isYoungerThan(snapshot.checkedAt, UNREACHABLE_STORE_MAX_AGE));
+    }
+
+    private boolean isYoungerThan(Instant time, Duration age) {
+        return time != null && Instant.now(clock).minus(age).isBefore(time);
+    }
+
+    /**
+     * After a failed read of the store, checks the modules with the kept index and keeps the time of the previous
+     * check, or shows no update when that check is too old.
+     */
+    private Map<String, String> checkWithoutTheStore(boolean jahiaOnly, UpdatesSnapshot previous) {
+        return dropWhenTooOld(previous) ? Collections.emptyMap() : checkUpdates(jahiaOnly, previous);
+    }
+
+    /**
+     * @return true when the previous check is too old to show while the store does not answer, after publishing the
+     * empty result that says so
+     */
+    private boolean dropWhenTooOld(UpdatesSnapshot previous) {
+        // No earlier time: a read that worked or a change of the modules emptied the cache, so the store just went down
+        if (!previous.storeUnreachableTooLong
+                && (previous.checkedAt == null || isYoungerThan(previous.checkedAt, UNREACHABLE_STORE_MAX_AGE))) {
+            return false;
+        }
+        logger.warn("The store has been unreachable for more than {}: no update is shown until it answers again",
+                UNREACHABLE_STORE_MAX_AGE);
+        updatesSnapshot.set(new UpdatesSnapshot(Collections.emptyMap(), previous.checkedAt, false, true, true));
+        return true;
     }
 
     /**
@@ -579,6 +682,14 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
      * again, and {@link #updateModules} still reads the updates that Maven found.
      */
     Map<String, String> checkUpdates(boolean jahiaOnly) {
+        return checkUpdates(jahiaOnly, null);
+    }
+
+    /**
+     * @param previous the snapshot before a forced check whose store read failed, whose time the check keeps, or the
+     *                 current time when it has none; null for a check with the index of the last read
+     */
+    private Map<String, String> checkUpdates(boolean jahiaOnly, UpdatesSnapshot previous) {
         // Build into a local map and publish atomically once fully populated (thread-safe).
         Map<String, String> updates = new HashMap<>();
 
@@ -590,7 +701,8 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
         Map<String, String> published = Collections.unmodifiableMap(updates);
         // Publish map + timestamp together so readers never see a fresh map with a stale time.
-        updatesSnapshot.set(new UpdatesSnapshot(published, checked ? Instant.now() : null, withMaven));
+        Instant checkedAt = previous != null && previous.checkedAt != null ? previous.checkedAt : Instant.now(clock);
+        updatesSnapshot.set(new UpdatesSnapshot(published, checked ? checkedAt : null, withMaven, previous != null));
         return published;
     }
 
@@ -671,7 +783,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                 return false;
             }
             Version latestStore = vs.parseVersion(latestVersionStr);
-            if (latestStore.compareTo(installed) <= 0) {
+            if (latestStore.compareTo(highestInstalledVersion(symbolicName, installed, vs)) <= 0) {
                 return false;
             }
             String key = symbolicName + "/" + bundle.getVersion() + " : " + latestVersionStr;
@@ -686,6 +798,30 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             logger.debug("Cannot parse installed version for {}: {}", symbolicName, e.getMessage());
             return false;
         }
+    }
+
+    /**
+     * Returns the highest version of {@code symbolicName} among the installed bundles, whatever their state, and
+     * {@code active}: no update is proposed below a version installed next to the active one.
+     */
+    private Version highestInstalledVersion(String symbolicName, Version active, VersionScheme vs) {
+        Version highest = active;
+        for (Bundle other : bundleContext.getBundles()) {
+            if (other.getState() == Bundle.UNINSTALLED || !symbolicName.equals(other.getSymbolicName())) {
+                continue;
+            }
+            try {
+                Version version = vs.parseVersion(other.getVersion().toString());
+                if (version.compareTo(highest) > 0) {
+                    highest = version;
+                }
+            } catch (InvalidVersionSpecificationException e) {
+                if (logger.isDebugEnabled()) {
+                    logger.debug("Cannot parse installed version {} of {}", other.getVersion(), symbolicName);
+                }
+            }
+        }
+        return highest;
     }
 
     /**
@@ -746,25 +882,60 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
     @Override
     public void refreshStoreIndex() {
+        if (reloadStoreIndex()) {
+            return;
+        }
+        // The result of the last check now comes from a store that did not answer, and ages as such
+        UpdatesSnapshot snapshot = updatesSnapshot.get();
+        if (snapshot.updates != null && !dropWhenTooOld(snapshot)) {
+            updatesSnapshot.set(new UpdatesSnapshot(snapshot.updates, snapshot.checkedAt, snapshot.withMaven, true));
+        }
+    }
+
+    /**
+     * Reads the store index from the store. When the store does not answer, keeps the current index, and loads the
+     * bundled copy only when no index was read yet.
+     *
+     * @return true when the store answered
+     */
+    boolean reloadStoreIndex() {
         logger.info("Refreshing store module index from {}", storeModuleListUrl);
         try {
-            String json = StoreIndexHttpFetcher.fetchJson(storeModuleListUrl);
+            String json = fetchStoreIndexJson();
             Map<String, StoreModuleEntry> newIndex = buildStoreIndex(json);
             storeModuleIndex.set(Collections.unmodifiableMap(newIndex));
             updatesSnapshot.set(EMPTY_SNAPSHOT); // invalidate update cache
             logger.info("Store module index refreshed from URL: {} modules indexed", newIndex.size());
+            return true;
         } catch (StoreIndexUrlRejectedException e) {
+            String fallback = keepOrLoadBundledStoreIndex();
+            String message = e.getMessage();
             if (e.isPolicyViolation()) {
-                logger.error("{} Using the bundled store module index instead.", e.getMessage());
+                logger.error("{} {}", message, fallback);
             } else {
-                logger.warn("{} Using the bundled store module index instead.", e.getMessage());
+                logger.warn("{} {}", message, fallback);
             }
-            loadBundledStoreIndex();
         } catch (Exception e) {
-            logger.warn("Failed to fetch store module index from URL ({}): {} — trying bundled fallback",
-                    storeModuleListUrl, e.getMessage());
-            loadBundledStoreIndex();
+            String fallback = keepOrLoadBundledStoreIndex();
+            String message = e.getMessage();
+            logger.warn("Failed to fetch store module index from URL ({}): {} {}", storeModuleListUrl, message, fallback);
         }
+        return false;
+    }
+
+    String fetchStoreIndexJson() throws IOException {
+        return StoreIndexHttpFetcher.fetchJson(storeModuleListUrl);
+    }
+
+    /**
+     * @return what the store index now holds, for the log line of the failed read
+     */
+    private String keepOrLoadBundledStoreIndex() {
+        if (!storeModuleIndex.get().isEmpty()) {
+            return "Keeping the store module index of the last read.";
+        }
+        loadBundledStoreIndex();
+        return "Using the bundled store module index instead.";
     }
 
     /**
@@ -1016,6 +1187,16 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     @Override
     public Instant getLastUpdateTime() {
         return updatesSnapshot.get().checkedAt;
+    }
+
+    @Override
+    public boolean isStoreUnreachable() {
+        return updatesSnapshot.get().storeUnreachable;
+    }
+
+    @Override
+    public boolean isStoreUnreachableTooLong() {
+        return updatesSnapshot.get().storeUnreachableTooLong;
     }
 
     @Override
@@ -1608,7 +1789,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     }
 
     @Override
-    public String deployUploadedModule(InputStream fileStream, String fileName) throws IOException {
+    public DeploymentOutcome deployUploadedModule(InputStream fileStream, String fileName, boolean forceUpdate) throws IOException {
         SettingsBean settingsBean = SettingsBean.getInstance();
         if (settingsBean.isMaintenanceMode() || settingsBean.isReadOnlyMode() || settingsBean.isFullReadOnlyMode()) {
             throw new IOException(SERVICE_IS_NOT_AVAILABLE_IN_READ_ONLY_MODE);
@@ -1626,19 +1807,21 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                 validateOsgiBundle(tempFile, fileName);
             }
 
-            SnapshotBundleInstaller.Result result = newLocalBundleInstaller().installUpload(tempFile);
+            SnapshotBundleInstaller.Result result = newLocalBundleInstaller().installUpload(tempFile, forceUpdate);
             invalidateUpdatesCache();
             if (result.getDeployed() == 0) {
                 if (logger.isInfoEnabled()) {
                     logger.info("Module {} uploaded: this version or a more recent one is already installed",
                             sanitizeForLog(fileName));
                 }
-                return "Module " + fileName + " is already installed in this version or a more recent one";
+                return DeploymentOutcome.skipped("Module " + fileName
+                        + " is already installed in this version or a more recent one");
             }
             if (logger.isInfoEnabled()) {
-                logger.info("Module {} deployed successfully via upload", sanitizeForLog(fileName));
+                logger.info("Module {} deployed successfully via upload{}", sanitizeForLog(fileName),
+                        forceUpdate ? " (force update)" : "");
             }
-            return "Module " + fileName + " deployed successfully";
+            return DeploymentOutcome.deployed("Module " + fileName + " deployed successfully");
         } finally {
             FileUtils.deleteQuietly(tempFile);
         }
@@ -1778,7 +1961,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     }
 
     @Override
-    public String importModuleArchive(InputStream zipStream, String archiveName) throws IOException {
+    public DeploymentOutcome importModuleArchive(InputStream zipStream, String archiveName, boolean forceUpdate) throws IOException {
         checkExportAvailability();
 
         SettingsBean settingsBean = SettingsBean.getInstance();
@@ -1805,17 +1988,25 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
             List<Map<String, Object>> script = provisioningManager.parseScript(resolvedYaml, YAML_FORMAT);
             SnapshotScriptValidator.validate(script, extractDirUri);
+            List<SnapshotBundleInstaller.BundleRequest> requests = SnapshotBundleInstaller.requests(script);
+            if (forceUpdate) {
+                requests.replaceAll(SnapshotBundleInstaller.BundleRequest::forced);
+            }
             SnapshotBundleInstaller.Result result = new SnapshotBundleInstaller(
                     new ModuleManagerBundleOperations(getModuleManager(), bundleContext),
                     SnapshotBundleInstaller::resolveLocation)
-                    .install(SnapshotBundleInstaller.requests(script));
+                    .install(requests);
             invalidateUpdatesCache();
             if (logger.isInfoEnabled()) {
                 logger.info("Module archive '{}' imported successfully ({} JARs extracted, {} bundle(s) deployed, {} already installed)",
                         sanitizeForLog(archiveName), jarCount, result.getDeployed(), result.getSkipped());
             }
-            return "Archive '" + archiveName + "' imported successfully (" + result.getDeployed()
-                    + " bundle(s) deployed, " + result.getSkipped() + " already installed)";
+            if (result.getDeployed() == 0) {
+                return DeploymentOutcome.skipped("Archive '" + archiveName + "' deployed nothing ("
+                        + result.getSkipped() + " bundle(s) already installed in this version or a more recent one)");
+            }
+            return DeploymentOutcome.deployed("Archive '" + archiveName + "' imported successfully (" + result.getDeployed()
+                    + " bundle(s) deployed, " + result.getSkipped() + " already installed)");
         } finally {
             FileUtils.deleteQuietly(extractDir);
         }

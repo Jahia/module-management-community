@@ -165,6 +165,9 @@
       "loadingModules": "An error occurred while loading the modules"
     },
     "fetchUpdates": "Fetching updates",
+    "fetchUpdatesDone": "Updates checked with the store: {{count}} available",
+    "fetchUpdatesError": "The updates could not be checked with the store",
+    "fetchUpdatesStoreUnreachable": "Warning: the store could not be reached. The updates shown come from the previous check: {{count}} available",
     "help": "Help",
     "menu": {
       "more": "More actions",
@@ -177,6 +180,10 @@
     },
     "importModule": {
       "button": "Force reimport content",
+      "confirm": {
+        "system": "This is a system module. Its content can be core content that other modules and sites use, and the reimport can overwrite the changes made to it.",
+        "title": "Reimport the content of {{name}}?"
+      },
       "error": "An error occurred while reimporting module content",
       "success": "Module content reimported successfully",
       "tooltip": "Force reimport of the module's JCR content (import XML/ZIP files from META-INF)"
@@ -211,7 +218,10 @@
         "patch": "Patch updates"
       }
     },
-    "lastUpdate": "Latest updates checked at {{date}}",
+    "lastUpdate": "Latest updates checked at <time>{{date}}</time>",
+    "lastUpdateStoreUnreachable": "Store unreachable: updates from the check at <time>{{date}}</time>",
+    "storeUnreachable": "Store unreachable: the updates come from an earlier read of the store index",
+    "storeUnreachableTooLong": "Warning: the store has been unreachable for more than 24 hours, so no update is shown until it answers again",
     "loading": "Loading...",
     "pagination": {
       "itemsPerPage": "Rows per page",
@@ -222,6 +232,7 @@
       "lastPage": "Last page"
     },
     "refresh": "Refresh",
+    "refreshNow": "Refresh: check the store for updates now",
     "refreshBundle": "Refresh bundle",
     "sam": {
       "errorStatus": "An error occurred while loading the server status",
@@ -317,12 +328,28 @@
     "updateAll": "Update all",
     "updateAllBadgeDry": "DRY",
     "updateAllBadgeLive": "LIVE",
+    "updateAllDryRun": "Update all (dry run)",
+    "updateAllLive": "Update all now",
     "updateAllDryRunTooltip": "Dry run: simulates the update and shows the provisioning script — no changes will be applied.",
     "updateAllLiveTooltip": "Live mode: updates will be applied immediately to this server.",
     "updateAllError": "An error occurred while updating all modules",
     "updateAllErrorWithReason": "An error occurred while updating all modules: {{reason}}",
     "updateAllSuccess": "All modules have been updated successfully",
     "updateAllSuccessWithFilter": "Modules {{modules}} have been updated successfully",
+    "updateAllForce": "Force update all",
+    "updateAllLimit": {
+      "title": "Warning: {{count}} modules to update exceed the update limit of {{limit}}",
+      "message": "Update all refuses to update more than {{limit}} modules at once. Filter the modules and update them in smaller groups, or raise the limit: set maxModulesToUpdate in digital-factory-data/karaf/etc/org.jahia.support.modulemanagement.services.ModuleManagementCommunityService.cfg (0 means no limit). A dry run of Update all still shows the script.",
+      "rootMessage": "As a super administrator (root, or a member of the server group administrators), you can also force the update of the {{count}} modules: in the ⋮ menu, choose Force update all.",
+      "refused": "Refused: {{count}} modules exceed the update limit of {{limit}}. See the warning above the table.",
+      "dryRunOnly": "Dry run only: {{count}} modules exceed the update limit of {{limit}}, so the real run will be refused.",
+      "confirm": {
+        "title": "Force the update of {{count}} modules?",
+        "messageLive": "Live mode: {{count}} modules will be updated now on this server, above the update limit of {{limit}}.",
+        "messageDry": "Dry run: the update of {{count}} modules, above the update limit of {{limit}}, is simulated, and nothing changes on this server.",
+        "proceed": "Force update {{count}} modules"
+      }
+    },
     "updateSkipped": "{{count}} update(s) skipped, as a dependency would be unmet after the update: {{reasons}}",
     "updateUnchecked": "{{count}} update(s) applied without a full dependency check: {{reasons}}",
     "dryRun": {
@@ -332,10 +359,12 @@
         "noUpdates": "No modules require updates.",
         "skipped": "{{count}} update(s) skipped, as a dependency would be unmet after the update",
         "noApplicableUpdates": "No update can be applied.",
+        "limitWarning": "Warning: the real run will be refused, as the update exceeds the update limit",
         "unchecked": "{{count}} update(s) without a full dependency check: their manifest, or the manifest of an update they require, could not be read",
         "title": "Dry run — Update preview",
         "subtitle": "{{count}} module(s) would be updated",
         "downloadSh": "Download .sh",
+        "downloaded": "{{file}} downloaded",
         "curlHint": "Replace <user>:<password> with your Jahia credentials before running.",
         "copiedCurl": "The cURL command was copied to the clipboard.",
         "copiedYaml": "The YAML script was copied to the clipboard.",
@@ -383,7 +412,8 @@
         "dropzone": "Drag & drop a snapshot archive (.zip) here, or click to select",
         "hint": "Upload a .zip archive previously generated by 'Export snapshot'. All bundles in the archive will be deployed.",
         "importing": "Extracting and deploying archive…",
-        "import": "Import"
+        "import": "Import",
+        "forceImport": "Force import"
       },
       "validation": {
         "notZip": "Only .zip archive files are accepted"
@@ -399,6 +429,10 @@
       },
       "dialog": {
         "deploy": "Deploy",
+        "forceDeploy": "Force deploy",
+        "force": "Force update (reinstall the same version)",
+        "forceHint": "Redeploys even when this version is already installed. A more recent installed version is kept.",
+        "forceRetry": "Force update and retry",
         "deploying": "Uploading and deploying module…",
         "dropzone": "Drag & drop a .jar or .tgz file here, or click to select",
         "hint": "Only valid OSGi bundle JAR files or JavaScript module TGZ files are accepted (max 150 MB).",
@@ -408,6 +442,8 @@
         "generic": "An unexpected error occurred during deployment"
       },
       "success": "Module {{fileName}} deployed successfully",
+      "skipped": "Not deployed: {{message}}. To reinstall it, use Force update and retry.",
+      "skippedForced": "Not deployed: {{message}}.",
       "validation": {
         "noFile": "Please select a file",
         "notJar": "Only .jar and .tgz files are accepted"
@@ -424,7 +460,7 @@
         "apply": "Apply script",
         "applying": "Executing provisioning script…",
         "dropzone": "Drag & drop a .yaml or .yml file here, or click to select",
-        "hint": "Upload a Jahia provisioning YAML script. It will be executed immediately on this server."
+        "hint": "Upload a Jahia provisioning YAML script. It will be executed immediately on this server. To reinstall an installed version, set forceUpdate: true in the script."
       },
       "validation": {
         "notYaml": "Only .yaml or .yml files are accepted"
@@ -538,7 +574,8 @@
       "shownCount": "{{count}} module(s) shown",
       "status": {
         "error": "Error",
-        "success": "Success"
+        "success": "Success",
+        "warning": "Warning"
       }
     }
   },

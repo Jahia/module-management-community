@@ -192,6 +192,19 @@ public class SnapshotBundleInstallerTest {
     }
 
     @Test
+    public void forcedRequestReinstallsAnInstalledReleaseOfTheArchive() throws IOException {
+        operations.preinstall(NAME, "1.0.0");
+        List<SnapshotBundleInstaller.BundleRequest> requests = SnapshotBundleInstaller.requests(
+                parse(entry("installOrUpgradeBundle", bundle(NAME, "1.0.0"), "autoStart: true")));
+        requests.replaceAll(SnapshotBundleInstaller.BundleRequest::forced);
+
+        SnapshotBundleInstaller.Result result = installer.install(requests);
+
+        assertEquals(1, result.getDeployed());
+        assertEquals(Arrays.asList("install " + NAME + "-1.0.0.jar", "start " + NAME + "-1.0.0.jar"), operations.calls);
+    }
+
+    @Test
     public void installedSnapshotVersionIsInstalledAgain() throws IOException {
         operations.preinstall(NAME, "1.0.0.SNAPSHOT");
         SnapshotBundleInstaller.Result result = run(entry("installBundle", bundle(NAME, "1.0.0.SNAPSHOT")));

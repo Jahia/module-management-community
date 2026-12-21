@@ -4,13 +4,18 @@ import graphql.annotations.annotationTypes.GraphQLDefaultValue;
 import graphql.annotations.annotationTypes.GraphQLDescription;
 import graphql.annotations.annotationTypes.GraphQLField;
 import graphql.annotations.annotationTypes.GraphQLName;
+import org.jahia.modules.graphql.provider.dxm.DataFetchingException;
 import org.jahia.modules.graphql.provider.dxm.util.GqlUtils;
 import org.jahia.osgi.BundleUtils;
+import org.jahia.services.content.JCRSessionFactory;
+import org.jahia.services.usermanager.JahiaUser;
 import org.jahia.support.modulemanagement.ModuleManagementCommunityService;
+import org.jahia.support.modulemanagement.SuperAdministrators;
 
 import javax.jcr.RepositoryException;
 import java.io.IOException;
 import java.util.List;
+import java.util.function.Predicate;
 
 public class ModuleManagementMutationResult {
 
@@ -28,7 +33,24 @@ public class ModuleManagementMutationResult {
                                      @GraphQLName("forceUpdateAll") @GraphQLDefaultValue(GqlUtils.SupplierFalse.class) boolean forceUpdateAll,
                                      @GraphQLName("onStartup") @GraphQLDefaultValue(GqlUtils.SupplierFalse.class) boolean onStartup,
                                      @GraphQLName("filters") List<String> filters) throws IOException {
+        checkForceUpdateAll(forceUpdateAll, JCRSessionFactory.getInstance().getCurrentUser());
         return new GqlUpdateModulesResult(moduleManagementCommunityService().updateModules(jahiaOnly, dryRun, filters, autostart, uninstallPrevious, forceUpdateAll, onStartup));
+    }
+
+    /**
+     * Refuses forceUpdateAll, which updates more modules than the limit, to every user but a super administrator.
+     *
+     * @throws DataFetchingException when the update is forced by a user who is not a super administrator
+     */
+    static void checkForceUpdateAll(boolean forceUpdateAll, JahiaUser user) {
+        checkForceUpdateAll(forceUpdateAll, user, SuperAdministrators::isServerAdministrator);
+    }
+
+    static void checkForceUpdateAll(boolean forceUpdateAll, JahiaUser user, Predicate<String> serverAdministrator) {
+        if (forceUpdateAll && !SuperAdministrators.isSuperAdministrator(user, serverAdministrator)) {
+            throw new DataFetchingException("Only a super administrator (" + SuperAdministrators.DESCRIPTION +
+                    ") can force the update of more modules than the limit");
+        }
     }
 
     @GraphQLField
