@@ -8,11 +8,19 @@ const SUBTITLE_ID = 'dryrun-result-dialog-subtitle';
 
 const buildCurlCommand = yamlScript => {
     const host = window.location.origin;
-    // <<'YAML' is a literal heredoc — no shell interpretation, no escaping needed
+    const body = yamlScript || '';
+    // A terminal may turn a carriage return into a line break or drop a control character: the terminator appears nowhere in the body
+    const visible = Array.from(body).filter(c => (c >= ' ' && c !== '\u007f') || c === '\n' || c === '\t').join('');
+    let terminator = 'YAML';
+    for (let i = 1; visible.includes(terminator); i++) {
+        terminator = `YAML_${i}`;
+    }
+
+    const lastLineEnd = body === '' || body.endsWith('\n') ? '' : '\n';
     return `curl -s -u "<user>:<password>" \\
   -X POST "${host}/modules/api/provisioning" \\
   -H "Content-Type: application/yaml" \\
-  --data-binary @- <<'YAML'\n${yamlScript || ''}YAML`;
+  --data-binary @- <<'${terminator}'\n${body}${lastLineEnd}${terminator}`;
 };
 
 const writeToClipboard = text => {

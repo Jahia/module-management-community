@@ -1,0 +1,88 @@
+/**
+ * The cURL view of the result dialog of "Generate provisioning script" sends the script as typed:
+ * the command reads it from a heredoc, and the heredoc closes after the last line of the script.
+ */
+describe('cURL command of a provisioning script', () => {
+    const adminPath = '/jahia/administration/module-management-community';
+    const root = '#module-management-community-root';
+
+    // A script with notes that name file formats, one per line
+    const SCRIPT = [
+        '- installOrUpgradeBundle:',
+        '  - url: \'mvn:org.jahia.modules/sample-module/1.0.0\'',
+        '    autoStart: true',
+        '# Formats of the exported reports:',
+        'YAML',
+        'YAML_1',
+        'JSON',
+        ''
+    ].join('\n');
+
+    // The same notes, saved with Windows line endings
+    const SCRIPT_CRLF = SCRIPT.split('\n').join('\r\n');
+
+    /** Answers the script generation of the page with the given script */
+    const withScript = script => {
+        cy.intercept('POST', '**/modules/graphql', req => {
+            const operations = Array.isArray(req.body) ? req.body : [req.body];
+            const index = operations.findIndex(operation => operation?.query?.includes('generateProvisioningScript'));
+            if (index >= 0) {
+                req.alias = 'GenerateScript';
+                req.continue(res => {
+                    const result = Array.isArray(res.body) ? res.body[index] : res.body;
+                    if (result?.data) {
+                        result.data.admin.modulesManagement.generateProvisioningScript = script;
+                    }
+                });
+            }
+        });
+    };
+
+    const openCurlView = () => {
+        cy.login();
+        cy.visit(adminPath);
+        cy.get(root, {timeout: 10000}).should('be.visible');
+        cy.get('[data-testid="more-actions-btn"]').click();
+        cy.contains('Generate provisioning script').click();
+        cy.get('[data-testid="generate-script-dialog"]').within(() => {
+            cy.contains('button', 'Generate script', {timeout: 15000}).should('not.be.disabled').click();
+        });
+        cy.wait('@GenerateScript');
+        cy.get('[data-testid="dryrun-result-dialog"]', {timeout: 30000}).should('be.visible').within(() => {
+            cy.contains('cURL').click();
+        });
+    };
+
+    /** Reads the command as a terminal does, a carriage return being a line break, and returns the heredoc */
+    const readHeredoc = () => cy.get('[data-testid="dryrun-result-dialog"] pre').invoke('text').then(command => {
+        const lines = command.split(/\r\n|\r|\n/);
+        const opener = lines.findIndex(line => /<<'[^']+'$/.test(line));
+        expect(opener, 'line that opens the heredoc').to.be.greaterThan(-1);
+        const terminator = /<<'([^']+)'$/.exec(lines[opener])[1];
+        const body = lines.slice(opener + 1);
+        expect(body.indexOf(terminator), 'first line equal to the terminator').to.equal(body.length - 1);
+        return body.slice(0, -1);
+    });
+
+    it('the heredoc holds every line of the script, and closes on the last line', () => {
+        withScript(SCRIPT);
+        openCurlView();
+        cy.get('[data-testid="dryrun-result-dialog"] pre').invoke('text').then(command => {
+            const lines = command.split('\n');
+            const opener = lines.findIndex(line => /<<'[^']+'$/.test(line));
+            expect(opener, 'line that opens the heredoc').to.be.greaterThan(-1);
+            const terminator = /<<'([^']+)'$/.exec(lines[opener])[1];
+            const body = lines.slice(opener + 1);
+            expect(body.indexOf(terminator), 'first line equal to the terminator').to.equal(body.length - 1);
+            expect(body.slice(0, -1).join('\n') + '\n').to.equal(SCRIPT);
+        });
+    });
+
+    it('a script with Windows line endings stays inside the heredoc when pasted in a terminal', () => {
+        withScript(SCRIPT_CRLF);
+        openCurlView();
+        readHeredoc().then(body => {
+            expect(body.join('\n') + '\n').to.equal(SCRIPT);
+        });
+    });
+});
