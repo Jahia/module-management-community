@@ -21,6 +21,21 @@ describe('cURL command of a provisioning script', () => {
     // The same notes, saved with Windows line endings
     const SCRIPT_CRLF = SCRIPT.split('\n').join('\r\n');
 
+    // The same notes, with no line break after the last one
+    const SCRIPT_NO_FINAL_LINE_BREAK = SCRIPT.slice(0, -1);
+
+    // A note whose word holds a control character, which a terminal does not show
+    const SCRIPT_CONTROL = [
+        '- installOrUpgradeBundle:',
+        '  - url: \'mvn:org.jahia.modules/sample-module/1.0.0\'',
+        '# Format of the exported reports:',
+        'YA\u0007ML',
+        ''
+    ].join('\n');
+
+    /** A line as a terminal shows it: no control character but the tab */
+    const shown = line => Array.from(line).filter(c => (c >= ' ' && c !== '\u007f') || c === '\t').join('');
+
     /** Answers the script generation of the page with the given script */
     const withScript = script => {
         cy.intercept('POST', '**/modules/graphql', req => {
@@ -53,28 +68,22 @@ describe('cURL command of a provisioning script', () => {
         });
     };
 
-    /** Reads the command as a terminal does, a carriage return being a line break, and returns the heredoc */
+    /** Reads the command as a terminal does, a carriage return being a line break, and returns the lines of the heredoc */
     const readHeredoc = () => cy.get('[data-testid="dryrun-result-dialog"] pre').invoke('text').then(command => {
         const lines = command.split(/\r\n|\r|\n/);
         const opener = lines.findIndex(line => /<<'[^']+'$/.test(line));
         expect(opener, 'line that opens the heredoc').to.be.greaterThan(-1);
         const terminator = /<<'([^']+)'$/.exec(lines[opener])[1];
         const body = lines.slice(opener + 1);
-        expect(body.indexOf(terminator), 'first line equal to the terminator').to.equal(body.length - 1);
+        expect(body.map(shown).indexOf(terminator), 'first line shown as the terminator').to.equal(body.length - 1);
         return body.slice(0, -1);
     });
 
     it('the heredoc holds every line of the script, and closes on the last line', () => {
         withScript(SCRIPT);
         openCurlView();
-        cy.get('[data-testid="dryrun-result-dialog"] pre').invoke('text').then(command => {
-            const lines = command.split('\n');
-            const opener = lines.findIndex(line => /<<'[^']+'$/.test(line));
-            expect(opener, 'line that opens the heredoc').to.be.greaterThan(-1);
-            const terminator = /<<'([^']+)'$/.exec(lines[opener])[1];
-            const body = lines.slice(opener + 1);
-            expect(body.indexOf(terminator), 'first line equal to the terminator').to.equal(body.length - 1);
-            expect(body.slice(0, -1).join('\n') + '\n').to.equal(SCRIPT);
+        readHeredoc().then(body => {
+            expect(body.join('\n') + '\n').to.equal(SCRIPT);
         });
     });
 
@@ -83,6 +92,22 @@ describe('cURL command of a provisioning script', () => {
         openCurlView();
         readHeredoc().then(body => {
             expect(body.join('\n') + '\n').to.equal(SCRIPT);
+        });
+    });
+
+    it('a script with no final line break ends on its own line, before the terminator', () => {
+        withScript(SCRIPT_NO_FINAL_LINE_BREAK);
+        openCurlView();
+        readHeredoc().then(body => {
+            expect(body.join('\n')).to.equal(SCRIPT_NO_FINAL_LINE_BREAK);
+        });
+    });
+
+    it('a word that holds a control character does not close the heredoc when pasted in a terminal', () => {
+        withScript(SCRIPT_CONTROL);
+        openCurlView();
+        readHeredoc().then(body => {
+            expect(body.join('\n') + '\n').to.equal(SCRIPT_CONTROL);
         });
     });
 });
