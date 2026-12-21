@@ -25,10 +25,15 @@ public class HigherVersionInstalledTest {
 
     private static final String MODULE = "legacy-default-components";
     private static final String STORE_INDEX = "{\"modules\": [{\"jcrprimarytype\": \"jnt:forgeModule\", \"name\": \"" + MODULE + "\"," +
-            " \"groupId\": \"org.jahia.modules\", \"versions\": [{\"version\": \"1.0.0\"}, {\"version\": \"1.2.0\"}]}]}";
+            " \"groupId\": \"org.jahia.modules\", \"versions\": [" + version("1.0.0") + ", " + version("1.2.0") + "]}]}";
 
     private final ModuleManagementCommunityServiceImpl service = new ModuleManagementCommunityServiceImpl();
     private final List<Bundle> bundles = new ArrayList<>();
+
+    private static String version(String version) {
+        return "{\"version\": \"" + version + "\", \"downloadUrl\": \"https://store.jahia.com/modules/" + MODULE + "/" + version + "/"
+                + MODULE + "-" + version + ".jar\"}";
+    }
 
     private static Bundle module(String version, int state) {
         Hashtable<String, String> headers = new Hashtable<>();
