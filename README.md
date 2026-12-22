@@ -371,9 +371,16 @@ These are documented rather than closed. Each is a real limit of the control.
 The module offers a version of the store catalogue only when its `downloadUrl` passes these rules:
 
 - It uses `https`, on the host `store.jahia.com` or on a host that the JVM system property below names.
-- Its path ends with the folder of the module and of that version, then the file:
-  `…/<name>/<version>/<file>` or `…/<name>/<name>-<version>/<file>`.
+- Its path ends with the folder of the group, the module and that version, then the file:
+  `…/<group path>/<name>/<version>/<file>` or `…/<group path>/<name>/<name>-<version>/<file>`. For the
+  group `org.jahia.modules`, the group path is `org/jahia/modules`.
+- On `store.jahia.com`, that folder is directly under `/modules/mavenproxy/store/`,
+  `/cms/mavenproxy/private-app-store/` or `/files/live/sites/store/contents/modules-repository/`.
 - It holds no query, no fragment, no percent-encoding, no quote and no control character.
+
+An installed module gets only the versions that the catalogue lists under its own group, the
+`Jahia-GroupId` of its manifest. A module that moved to another group in the store gets no update until
+you install the version of the new group yourself.
 
 A version with no `downloadUrl` is not offered. A `downloadUrl` that starts with
 `http://store.jahia.com/` moves to `https`, which the store also serves. A module whose name holds
@@ -392,11 +399,12 @@ to the host:
 Like the property above, it is a system property, so the OSGi configuration of the module cannot set it.
 
 **Upgrade impact.** Before this rule, the module installed a version with no `downloadUrl` from its
-Maven coordinate. Two setups lose versions on upgrade:
+Maven coordinate. Three setups lose versions on upgrade:
 
 - A catalogue whose versions have no `downloadUrl`: give each version the URL of its file.
 - A mirror whose module files are on another host than `store.jahia.com`, or on plain `http`: serve
   them over `https`, and name that host in `jahia.modulemanagement.storeDownload.allowedHosts`.
+- A mirror whose folders do not hold the group path: use the Maven layout.
 
 Installations using the default `https://store.jahia.com/...` catalogue need no change.
 

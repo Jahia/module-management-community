@@ -8,6 +8,9 @@ import org.osgi.framework.BundleContext;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Dictionary;
+import java.util.Hashtable;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -63,12 +66,18 @@ public class StoreStatusTest {
         return "{\"jcrprimarytype\":\"jnt:forgeModule\",\"groupId\":\"org.jahia.modules\",\"name\":\"" + name + "\","
                 + status
                 + "\"versions\":[{\"version\":\"1.0.0\",\"requiredVersion\":\"version-8.2.0.0\",\"downloadUrl\":"
-                + "\"https://store.jahia.com/modules/" + name + "/1.0.0/" + name + "-1.0.0.jar\"}]}";
+                + "\"https://store.jahia.com/modules/mavenproxy/store/org/jahia/modules/" + name + "/1.0.0/" + name + "-1.0.0.jar\"}]}";
     }
 
     private static Bundle bundle(String symbolicName) {
+        Dictionary<String, String> headers = new Hashtable<>(Collections.singletonMap("Jahia-GroupId", "org.jahia.modules"));
         return (Bundle) Proxy.newProxyInstance(Bundle.class.getClassLoader(), new Class<?>[]{Bundle.class},
-                (proxy, method, args) -> "getSymbolicName".equals(method.getName()) ? symbolicName : null);
+                (proxy, method, args) -> {
+                    if ("getHeaders".equals(method.getName())) {
+                        return headers;
+                    }
+                    return "getSymbolicName".equals(method.getName()) ? symbolicName : null;
+                });
     }
 
     private static Field field(String name) throws NoSuchFieldException {

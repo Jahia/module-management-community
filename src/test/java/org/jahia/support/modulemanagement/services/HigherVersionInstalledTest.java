@@ -31,13 +31,18 @@ public class HigherVersionInstalledTest {
     private final List<Bundle> bundles = new ArrayList<>();
 
     private static String version(String version) {
-        return "{\"version\": \"" + version + "\", \"downloadUrl\": \"https://store.jahia.com/modules/" + MODULE + "/" + version + "/"
+        return "{\"version\": \"" + version + "\", \"downloadUrl\": \"https://store.jahia.com/modules/mavenproxy/store/org/jahia/modules/" + MODULE + "/" + version + "/"
                 + MODULE + "-" + version + ".jar\"}";
     }
 
     private static Bundle module(String version, int state) {
+        return module("org.jahia.modules", version, state);
+    }
+
+    private static Bundle module(String groupId, String version, int state) {
         Hashtable<String, String> headers = new Hashtable<>();
         headers.put("Jahia-Module-Type", "module");
+        headers.put("Jahia-GroupId", groupId);
         return (Bundle) Proxy.newProxyInstance(Bundle.class.getClassLoader(), new Class<?>[]{Bundle.class},
                 (proxy, method, args) -> {
                     switch (method.getName()) {
@@ -89,6 +94,12 @@ public class HigherVersionInstalledTest {
         bundles.add(module("0.9.0", Bundle.RESOLVED));
         Map<String, String> updates = service.checkUpdates(true);
         assertEquals(Collections.singleton(MODULE + "/1.0.0 : 1.2.0"), updates.keySet());
+    }
+
+    @Test
+    public void theModuleOfAnotherGroupThatHasTheSameNameGetsNoUpdate() {
+        bundles.set(0, module("org.example", "1.0.0", Bundle.ACTIVE));
+        assertEquals(Collections.emptyMap(), service.checkUpdates(true));
     }
 
     private static Field field(String name) throws NoSuchFieldException {

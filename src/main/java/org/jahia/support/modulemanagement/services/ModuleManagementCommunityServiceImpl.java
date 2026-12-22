@@ -777,7 +777,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     }
 
     private boolean lookupBundle(Bundle bundle, String symbolicName, VersionScheme vs, Map<String, String> updates) {
-        StoreModuleEntry entry = storeModuleIndex.get().get(symbolicName);
+        StoreModuleEntry entry = storeEntry(bundle);
         if (entry == null) {
             logger.debug("Module {} not found in store index", symbolicName);
             return false;
@@ -961,8 +961,41 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         }
     }
 
+    private static String storeKey(String groupId, String name) {
+        return groupId + ":" + name;
+    }
+
     /**
-     * Parse the store module-list JSON into a map keyed by OSGi symbolic name.
+     * Returns the catalogue entry of an installed bundle, or {@code null}: the one of its own {@code Jahia-GroupId}, so
+     * a module of another group that has its name is never an update of it.
+     */
+    private StoreModuleEntry storeEntry(Bundle bundle) {
+        String groupId = bundle.getHeaders().get(JAHIA_GROUP_ID);
+        return groupId == null ? null : storeModuleIndex.get().get(storeKey(groupId, bundle.getSymbolicName()));
+    }
+
+    /**
+     * Returns the catalogue entry of {@code symbolicName}, or {@code null}. While a bundle of that name is installed,
+     * it is the entry of an installed bundle.
+     */
+    private StoreModuleEntry storeEntry(String symbolicName) {
+        List<Bundle> installed = Arrays.stream(bundleContext.getBundles())
+                .filter(b -> b.getState() != Bundle.UNINSTALLED && symbolicName.equals(b.getSymbolicName()))
+                .collect(Collectors.toList());
+        if (installed.isEmpty()) {
+            return storeEntriesByName().get(symbolicName);
+        }
+        return installed.stream().map(this::storeEntry).filter(Objects::nonNull).findFirst().orElse(null);
+    }
+
+    /** The catalogue entries by symbolic name; the last one when several groups list the name. */
+    private Map<String, StoreModuleEntry> storeEntriesByName() {
+        return storeModuleIndex.get().values().stream()
+                .collect(Collectors.toMap(e -> e.name, e -> e, (first, last) -> last));
+    }
+
+    /**
+     * Parse the store module-list JSON into a map keyed by group id and OSGi symbolic name, in the order of the JSON.
      * Each version entry's {@code requiredVersion} (e.g. {@code "version-8.1.6.0"})
      * is stored after stripping the {@code "version-"} prefix so it can be compared
      * directly against {@link #jahiaVersion}.
@@ -970,7 +1003,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     Map<String, StoreModuleEntry> buildStoreIndex(String json) throws IOException {
         ObjectMapper mapper = new ObjectMapper();
         JsonNode root = mapper.readTree(json);
-        Map<String, StoreModuleEntry> index = new HashMap<>();
+        Map<String, StoreModuleEntry> index = new LinkedHashMap<>();
         List<String> notOffered = new ArrayList<>();
         Iterable<JsonNode> repositories = root.isArray() ? root : Collections.singletonList(root);
         for (JsonNode repo : repositories) {
@@ -1012,16 +1045,16 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             List<String> versions = new ArrayList<>();
             Map<String, String> downloadUrls = new LinkedHashMap<>();
             Map<String, String> requiredVersions = new LinkedHashMap<>();
-            parseVersionsNode(name, versionsNode, versions, downloadUrls, requiredVersions, notOffered);
+            parseVersionsNode(groupId, name, versionsNode, versions, downloadUrls, requiredVersions, notOffered);
             if (!versions.isEmpty()) {
-                index.put(name, new StoreModuleEntry(name, groupId, storeUrl, title, icon, status,
+                index.put(storeKey(groupId, name), new StoreModuleEntry(name, groupId, storeUrl, title, icon, status,
                         versions, downloadUrls, requiredVersions));
             }
         }
     }
 
-    private static void parseVersionsNode(String name, JsonNode versionsNode, List<String> versions, Map<String, String> downloadUrls,
-                                          Map<String, String> requiredVersions, List<String> notOffered) {
+    private static void parseVersionsNode(String groupId, String name, JsonNode versionsNode, List<String> versions,
+                                          Map<String, String> downloadUrls, Map<String, String> requiredVersions, List<String> notOffered) {
         for (JsonNode vEntry : versionsNode) {
             String version = vEntry.path(VERSION).asText(null);
             if (!StoreDownloadUrlPolicy.isCoordinate(version)) {
@@ -1030,7 +1063,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             }
             String downloadUrl = StoreDownloadUrlPolicy.normalize(vEntry.path("downloadUrl").asText(null));
             String requiredVersion = vEntry.path("requiredVersion").asText(null);
-            if (!StoreDownloadUrlPolicy.isAllowed(downloadUrl, name, version)) {
+            if (!StoreDownloadUrlPolicy.isAllowed(downloadUrl, groupId, name, version)) {
                 notOffered.add(name + "/" + version);
                 continue;
             }
@@ -1597,10 +1630,9 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
     @Override
     public Map<String, String> getStoreStatuses() {
-        Map<String, StoreModuleEntry> index = storeModuleIndex.get();
         Map<String, String> statuses = new TreeMap<>();
         for (Bundle bundle : bundleContext.getBundles()) {
-            StoreModuleEntry entry = index.get(bundle.getSymbolicName());
+            StoreModuleEntry entry = storeEntry(bundle);
             if (entry != null && entry.status != null) {
                 statuses.put(bundle.getSymbolicName(), entry.status);
             }
@@ -1610,7 +1642,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
     @Override
     public List<Map<String, String>> getStoreVersionsForBundle(String symbolicName) {
-        StoreModuleEntry entry = storeModuleIndex.get().get(symbolicName);
+        StoreModuleEntry entry = storeEntry(symbolicName);
         if (entry == null) {
             return Collections.emptyList();
         }
@@ -1650,7 +1682,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         VersionScheme vs = new GenericVersionScheme();
         String lowerSearch = searchTerm != null ? searchTerm.toLowerCase() : "";
 
-        return storeModuleIndex.get().values().stream()
+        return storeEntriesByName().values().stream()
                 .filter(e -> !installed.contains(e.name))
                 .filter(e -> lowerSearch.isEmpty() || e.name.toLowerCase().contains(lowerSearch))
                 .map(e -> {
@@ -1706,7 +1738,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         List<String> skipped = new ArrayList<>();
 
         for (String name : symbolicNames) {
-            StoreModuleEntry entry = storeModuleIndex.get().get(name);
+            StoreModuleEntry entry = storeEntry(name);
             if (entry == null) {
                 skipped.add(name + " (not in store index)");
                 continue;
@@ -1775,7 +1807,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
     @Override
     public String installBundleVersionFromStore(String symbolicName, String version) throws IOException {
-        StoreModuleEntry entry = storeModuleIndex.get().get(symbolicName);
+        StoreModuleEntry entry = storeEntry(symbolicName);
         if (entry == null) {
             throw new DataFetchingException("Module '" + symbolicName + "' not found in store index — " +
                     "call refreshStoreIndex() to populate the catalogue");

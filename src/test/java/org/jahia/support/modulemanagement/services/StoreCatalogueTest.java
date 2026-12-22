@@ -1,15 +1,27 @@
 package org.jahia.support.modulemanagement.services;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.jahia.modules.graphql.provider.dxm.DataFetchingException;
+import org.jahia.support.modulemanagement.store.StoreDownloadUrlPolicy;
+import org.junit.Before;
 import org.junit.Test;
+import org.osgi.framework.Bundle;
+import org.osgi.framework.BundleContext;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Dictionary;
+import java.util.Hashtable;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -17,9 +29,19 @@ import static org.junit.Assert.assertTrue;
  */
 public class StoreCatalogueTest {
 
-    private static final String MAVEN = "https://store.jahia.com/modules/mavenproxy/store/org/jahia/modules/";
+    private static final String STORE = "https://store.jahia.com/modules/mavenproxy/store/";
+    private static final String MAVEN = STORE + "org/jahia/modules/";
 
     private final ModuleManagementCommunityServiceImpl service = new ModuleManagementCommunityServiceImpl();
+    private final List<Bundle> installed = new ArrayList<>();
+
+    @Before
+    public void setUp() throws Exception {
+        BundleContext context = (BundleContext) Proxy.newProxyInstance(BundleContext.class.getClassLoader(),
+                new Class<?>[]{BundleContext.class},
+                (proxy, method, args) -> "getBundles".equals(method.getName()) ? installed.toArray(new Bundle[0]) : null);
+        field("bundleContext").set(service, context);
+    }
 
     @Test
     public void offersOnlyTheVersionsWhoseDownloadIsTheStoreFolderOfThatVersion() throws Exception {
@@ -30,11 +52,7 @@ public class StoreCatalogueTest {
                 version("6.4.0", ""),
                 version("6.3.0", "http://store.jahia.com/modules/mavenproxy/store/org/jahia/modules/font-awesome/6.3.0/font-awesome-6.3.0.jar")));
 
-        List<String> offered = service.getStoreVersionsForBundle("font-awesome").stream()
-                .map(info -> info.get("version"))
-                .collect(Collectors.toList());
-
-        assertEquals(Arrays.asList("6.5.0", "6.3.0"), offered);
+        assertEquals(Arrays.asList("6.5.0", "6.3.0"), offered("font-awesome"));
         assertEquals("an http URL of the store moves to https",
                 "https://store.jahia.com/modules/mavenproxy/store/org/jahia/modules/font-awesome/6.3.0/font-awesome-6.3.0.jar",
                 service.getStoreVersionsForBundle("font-awesome").get(1).get("downloadUrl"));
@@ -48,6 +66,52 @@ public class StoreCatalogueTest {
     }
 
     @Test
+    public void offersNoVersionFromTheFolderOfAnotherGroup() throws Exception {
+        load(module("font-awesome", version("6.5.0", STORE + "org/example/font-awesome/6.5.0/font-awesome-6.5.0.jar")));
+
+        assertTrue(service.getStoreVersionsForBundle("font-awesome").isEmpty());
+    }
+
+    @Test
+    public void anInstalledModuleGetsTheVersionsOfItsOwnGroupAlone() throws Exception {
+        load(module("securitytxt", version("1.0.0", MAVEN + "securitytxt/1.0.0/securitytxt-1.0.0.jar")) + ","
+                + moduleOfGroup("org.example", "securitytxt", version("9.0.0", STORE + "org/example/securitytxt/9.0.0/securitytxt-9.0.0.jar")));
+
+        assertEquals("not installed: the last module of the catalogue", Collections.singletonList("9.0.0"), offered("securitytxt"));
+
+        installed.add(bundle("securitytxt", "org.jahia.modules"));
+        assertEquals(Collections.singletonList("1.0.0"), offered("securitytxt"));
+        assertThrows(DataFetchingException.class, () -> service.installBundleVersionFromStore("securitytxt", "9.0.0"));
+
+        installed.set(0, bundle("securitytxt", "org.example.other"));
+        assertEquals("a group that the catalogue does not list", Collections.emptyList(), offered("securitytxt"));
+
+        installed.set(0, bundle("securitytxt", null));
+        assertEquals("a bundle with no Jahia-GroupId", Collections.emptyList(), offered("securitytxt"));
+    }
+
+    @Test
+    public void offersEachVersionOfTheBundledCatalogue() throws Exception {
+        JsonNode catalogue = new ObjectMapper().readTree(getClass().getResource("/modules-repository.moduleList.json"));
+        List<String> refused = new ArrayList<>();
+        int versions = 0;
+        for (JsonNode module : catalogue.findParents("versions")) {
+            if ("jnt:forgeModule".equals(module.path("jcrprimarytype").asText())) {
+                for (JsonNode version : module.get("versions")) {
+                    versions++;
+                    String url = StoreDownloadUrlPolicy.normalize(version.path("downloadUrl").asText());
+                    if (!StoreDownloadUrlPolicy.isAllowed(url, module.path("groupId").asText(), module.path("name").asText(),
+                            version.path("version").asText())) {
+                        refused.add(url);
+                    }
+                }
+            }
+        }
+        assertEquals(Collections.emptyList(), refused);
+        assertTrue("the catalogue was read", versions > 1000);
+    }
+
+    @Test
     public void theUpdateScriptWritesAQuoteOfAUrlTwice() {
         String script = ModuleManagementCommunityServiceImpl.buildUpdateScript(Collections.singleton("m/1.0.0"),
                 Collections.singletonMap("m/1.0.0", "https://h/it's.jar"), key -> 80, 80, true, true);
@@ -57,13 +121,45 @@ public class StoreCatalogueTest {
 
     @SuppressWarnings("unchecked")
     private void load(String module) throws Exception {
-        Field field = ModuleManagementCommunityServiceImpl.class.getDeclaredField("storeModuleIndex");
+        ((AtomicReference<Object>) field("storeModuleIndex").get(service)).set(service.buildStoreIndex("[{\"modules\":[" + module + "]}]"));
+    }
+
+    private List<String> offered(String name) {
+        return service.getStoreVersionsForBundle(name).stream().map(info -> info.get("version")).collect(Collectors.toList());
+    }
+
+    private static Bundle bundle(String symbolicName, String groupId) {
+        Dictionary<String, String> headers = new Hashtable<>();
+        if (groupId != null) {
+            headers.put("Jahia-GroupId", groupId);
+        }
+        return (Bundle) Proxy.newProxyInstance(Bundle.class.getClassLoader(), new Class<?>[]{Bundle.class},
+                (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "getSymbolicName":
+                            return symbolicName;
+                        case "getState":
+                            return Bundle.ACTIVE;
+                        case "getHeaders":
+                            return headers;
+                        default:
+                            return null;
+                    }
+                });
+    }
+
+    private static Field field(String name) throws NoSuchFieldException {
+        Field field = ModuleManagementCommunityServiceImpl.class.getDeclaredField(name);
         field.setAccessible(true);
-        ((AtomicReference<Object>) field.get(service)).set(service.buildStoreIndex("[{\"modules\":[" + module + "]}]"));
+        return field;
     }
 
     private static String module(String name, String... versions) {
-        return "{\"jcrprimarytype\":\"jnt:forgeModule\",\"groupId\":\"org.jahia.modules\",\"name\":" + json(name) + ","
+        return moduleOfGroup("org.jahia.modules", name, versions);
+    }
+
+    private static String moduleOfGroup(String groupId, String name, String... versions) {
+        return "{\"jcrprimarytype\":\"jnt:forgeModule\",\"groupId\":" + json(groupId) + ",\"name\":" + json(name) + ","
                 + "\"versions\":[" + String.join(",", versions) + "]}";
     }
 

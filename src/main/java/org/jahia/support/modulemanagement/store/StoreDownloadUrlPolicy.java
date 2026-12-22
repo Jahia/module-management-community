@@ -1,6 +1,7 @@
 package org.jahia.support.modulemanagement.store;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -12,11 +13,13 @@ import java.util.stream.Stream;
  *
  * <p>A download URL is accepted when it uses {@code https}, its host is the Jahia Store or a host
  * that the JVM system property {@value #ALLOWED_HOSTS_PROPERTY} names, and its path ends with the
- * folder of the module and its version, then the file:</p>
+ * folder of the group, the module and its version, then the file:</p>
  * <ul>
- * <li>{@code …/<name>/<version>/<file>}, the form of the Maven proxy of the store;</li>
- * <li>{@code …/<name>/<name>-<version>/<file>}, the form of the files of the store.</li>
+ * <li>{@code …/<group path>/<name>/<version>/<file>}, the form of the Maven proxy of the store;</li>
+ * <li>{@code …/<group path>/<name>/<name>-<version>/<file>}, the form of the files of the store.</li>
  * </ul>
+ *
+ * <p>On the Jahia Store, one of {@link #STORE_ROOTS} comes before the folder of the group, and nothing else.</p>
  *
  * <p>The list of hosts is a system property and not an OSGi configuration value, so it changes only
  * where the store catalogue URL itself cannot be changed.</p>
@@ -30,6 +33,15 @@ public final class StoreDownloadUrlPolicy {
     public static final String ALLOWED_HOSTS_PROPERTY = "jahia.modulemanagement.storeDownload.allowedHosts";
 
     static final String STORE_HOST = "store.jahia.com";
+
+    /**
+     * The folders of the Jahia Store that hold module files. The store serves the second one, the former name of its
+     * site, from the first.
+     */
+    private static final List<String> STORE_ROOTS = List.of(
+            "modules/mavenproxy/store/",
+            "cms/mavenproxy/private-app-store/",
+            "files/live/sites/store/contents/modules-repository/");
 
     private static final String HTTPS = "https://";
 
@@ -61,26 +73,31 @@ public final class StoreDownloadUrlPolicy {
     }
 
     /**
-     * Returns {@code true} when the module installs version {@code version} of {@code name} from
+     * Returns {@code true} when the module installs version {@code version} of {@code groupId:name} from
      * {@code url}.
      */
-    public static boolean isAllowed(String url, String name, String version) {
-        if (url == null || !url.startsWith(HTTPS) || !hasOnlyPathCharacters(url)) {
+    public static boolean isAllowed(String url, String groupId, String name, String version) {
+        if (url == null || !isCoordinate(groupId) || !url.startsWith(HTTPS) || !hasOnlyPathCharacters(url)) {
             return false;
         }
         String rest = url.substring(HTTPS.length());
         int pathStart = rest.indexOf('/');
-        if (pathStart <= 0 || !allowedHosts().contains(rest.substring(0, pathStart).toLowerCase(Locale.ROOT))) {
+        if (pathStart <= 0) {
             return false;
         }
-        String[] segments = rest.substring(pathStart + 1).split("/", -1);
-        int file = segments.length - 1;
-        if (file < 2 || Arrays.stream(segments).anyMatch(s -> s.isEmpty() || ".".equals(s) || "..".equals(s))) {
+        String host = rest.substring(0, pathStart).toLowerCase(Locale.ROOT);
+        String path = rest.substring(pathStart + 1);
+        if (!allowedHosts().contains(host)
+                || Arrays.stream(path.split("/", -1)).anyMatch(s -> s.isEmpty() || ".".equals(s) || "..".equals(s))) {
             return false;
         }
-        String versionFolder = segments[file - 1];
-        return name.equals(segments[file - 2])
-                && (version.equals(versionFolder) || (name + "-" + version).equals(versionFolder));
+        String folder = path.substring(0, path.lastIndexOf('/') + 1);
+        String moduleFolder = groupId.replace('.', '/') + "/" + name + "/";
+        return Stream.of(version, name + "-" + version)
+                .map(versionFolder -> moduleFolder + versionFolder + "/")
+                .anyMatch(expected -> STORE_HOST.equals(host)
+                        ? STORE_ROOTS.stream().anyMatch(root -> folder.equals(root + expected))
+                        : ("/" + folder).endsWith("/" + expected));
     }
 
     /** No control character, and none of the characters that end a path or escape one. */
