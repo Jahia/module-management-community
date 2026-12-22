@@ -276,18 +276,8 @@ describe('Module Management Community — updates toolbar', () => {
         visitPage();
         cy.wait('@AvailableUpdatesResult');
         cy.get('[data-testid="modules-table"] tbody tr', {timeout: 15000}).should('have.length.greaterThan', 0);
-        // Refresh does nothing while the page loads, and a poll can start a load just before the click: click again then
-        const refreshUntilForced = (clicksLeft: number) => {
-            cy.get('[data-testid="refresh-btn"]', {timeout: 30000}).should('not.have.attr', 'aria-busy');
-            cy.get('[data-testid="refresh-btn"]').click();
-            cy.get('[data-testid="refresh-btn"]', {timeout: 30000}).should('not.have.attr', 'aria-busy').then(() => {
-                if (!checks.some(check => check.force === true) && clicksLeft > 1) {
-                    refreshUntilForced(clicksLeft - 1);
-                }
-            });
-        };
-
-        refreshUntilForced(3);
+        cy.get('[data-testid="refresh-btn"]', {timeout: 30000}).should('not.have.attr', 'aria-busy');
+        cy.get('[data-testid="refresh-btn"]').click();
         cy.wait('@ForcedCheck');
         cy.then(() => {
             expect(rowsDuringCheck, 'rows on screen while the server checks').to.be.greaterThan(0);
@@ -298,6 +288,27 @@ describe('Module Management Community — updates toolbar', () => {
             expect(Date.parse(forced.lastUpdateTime), 'the server checked again').to.be.greaterThan(Date.parse(first.lastUpdateTime ?? '1970-01-01T00:00:00Z'));
         });
         cy.get('[data-testid="modules-count-status"]').should('exist');
+    });
+
+    it('a Refresh clicked while the page still loads checks the store all the same', () => {
+        cy.intercept('POST', '**/modules/graphql', req => {
+            const checks = operationsOf(req.body).filter(operation => operation?.operationName === 'AvailableUpdates');
+            if (checks.some(operation => operation.variables?.force === true)) {
+                req.alias = 'ForcedCheck';
+            } else if (checks.length > 0) {
+                // The page load answers late, so the click lands while the page loads
+                req.continue(res => {
+                    res.setDelay(5000);
+                });
+            }
+        });
+        visitPage();
+        cy.get('[data-testid="refresh-btn"]', {timeout: 15000}).should('have.attr', 'aria-busy', 'true');
+        cy.get('[data-testid="refresh-btn"]').click();
+        cy.wait('@ForcedCheck', {timeout: 30000})
+            .its('request.body')
+            .should(body => expect(operationsOf(body).some(operation => operation?.variables?.force === true), 'a check with force: true').to.equal(true));
+        cy.get('[data-testid="operation-status"]', {timeout: 30000}).should('contain.text', 'Updates checked with the store');
     });
 
     it('shows the time of the last check next to Refresh, as text that describes the button', () => {

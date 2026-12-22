@@ -98,6 +98,7 @@ const ModuleManagementCommunityApp = () => {
     const [isInstallFromStoreOpen, setIsInstallFromStoreOpen] = useState(false);
     const [dryRunResult, setDryRunResult] = useState(null);
     const [isCheckingUpdates, setIsCheckingUpdates] = useState(false);
+    const checkingUpdates = useRef(false);
 
     // ── Queries ────────────────────────────────────────────────────────────────
 
@@ -309,7 +310,13 @@ const ModuleManagementCommunityApp = () => {
     }, [client, refetchUpdates]);
 
     // Refresh asks the server to read the store again, instead of its check of the last two hours.
+    // A click during a page load or a poll still checks; a click during a check does nothing.
     const handleRefresh = async () => {
+        if (checkingUpdates.current) {
+            return;
+        }
+
+        checkingUpdates.current = true;
         notify(t('label.fetchUpdates'), ['closeButton', 'closeAfter5s']);
         setIsCheckingUpdates(true);
         try {
@@ -327,6 +334,7 @@ const ModuleManagementCommunityApp = () => {
             console.error('Error checking the updates:', e);
             notify(t('label.fetchUpdatesError'), ['closeButton', 'closeAfter5s']);
         } finally {
+            checkingUpdates.current = false;
             setIsCheckingUpdates(false);
         }
     };
