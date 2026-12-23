@@ -193,13 +193,6 @@ export const ModulesActionBar = ({
         onForceUpdateAll();
     };
 
-    // The button stays enabled while loading, so it keeps focus during a poll; a click then does nothing.
-    const handleRefresh = () => {
-        if (!isLoading) {
-            onRefresh();
-        }
-    };
-
     const isLive = !preferences.dryRun;
     const liveProps = isLive ? {
         updateMode: t('label.updateAllBadgeLive'),
@@ -220,7 +213,7 @@ export const ModulesActionBar = ({
                     aria-describedby={hasLastUpdate ? lastUpdateId : undefined}
                     aria-busy={isLoading || undefined}
                     data-testid="refresh-btn"
-                    onClick={handleRefresh}/>
+                    onClick={onRefresh}/>
             {hasLastUpdate && (
                 <LastUpdate id={lastUpdateId}
                             lastUpdateTime={lastUpdateTime}

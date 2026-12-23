@@ -884,7 +884,7 @@ describe('Module Management Community — keyboard and screen reader', () => {
             cy.then(() => {
                 isStarting = false;
             });
-            // Refresh does nothing while the page loads
+            // The page load ends first, so the next InstalledModules answer comes from Refresh
             cy.get('[data-testid="refresh-btn"]', {timeout: 30000}).should('not.have.attr', 'aria-busy');
             cy.get('[data-testid="refresh-btn"]').click();
             cy.wait('@InstalledModulesResult').then(() => {
