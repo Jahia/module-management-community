@@ -37,7 +37,8 @@ public class CheckUpdatesTest {
     private static final String KEPT_UPDATE = "org.example.kept/1.0.0 : 2.0.0";
     /** A store index of one module, which no other index of the test holds. */
     private static final String ONE_MODULE_STORE_INDEX = "[{\"modules\": [{\"jcrprimarytype\": \"jnt:forgeModule\","
-            + " \"name\": \"only-in-the-last-read\", \"groupId\": \"org.example\", \"versions\": [{\"version\": \"2.0.0\"}]}]}]";
+            + " \"name\": \"only-in-the-last-read\", \"groupId\": \"org.example\", \"versions\": [{\"version\": \"2.0.0\","
+            + " \"downloadUrl\": \"https://store.jahia.com/modules/mavenproxy/store/org/example/only-in-the-last-read/2.0.0/only-in-the-last-read-2.0.0.jar\"}]}]}]";
 
     /**
      * A server whose settings and Maven check the test sets: Maven finds one update of a plain bundle.
@@ -237,7 +238,7 @@ public class CheckUpdatesTest {
         service.listAvailableUpdates(true, null, true);
         assertEquals(2, service.storeIndexReads);
         assertEquals("the index of the last read, not the bundled one",
-                Collections.singleton("only-in-the-last-read"), storeIndex().keySet());
+                Collections.singleton("org.example:only-in-the-last-read"), storeIndex().keySet());
         assertEquals(checkedAt, service.getLastUpdateTime());
         assertTrue(service.isStoreUnreachable());
     }
