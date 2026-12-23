@@ -7,13 +7,23 @@ import styles from './DryRunResultDialog.scss';
 const SUBTITLE_ID = 'dryrun-result-dialog-subtitle';
 const LIMIT_WARNING_ID = 'dryrun-result-dialog-limit-warning';
 
+const drawTerminator = () => `YAML_${window.crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, '0')}`;
+
 const buildCurlCommand = yamlScript => {
     const host = window.location.origin;
-    // <<'YAML' is a literal heredoc — no shell interpretation, no escaping needed
+    const body = yamlScript || '';
+    // The terminator is random, and the body as a terminal shows it does not hold it
+    const visible = Array.from(body).filter(c => (c >= ' ' && c !== '\u007f') || c === '\n' || c === '\t').join('');
+    let terminator = drawTerminator();
+    while (visible.includes(terminator)) {
+        terminator = drawTerminator();
+    }
+
+    const lastLineEnd = body === '' || body.endsWith('\n') ? '' : '\n';
     return `curl -s -u "<user>:<password>" \\
   -X POST "${host}/modules/api/provisioning" \\
   -H "Content-Type: application/yaml" \\
-  --data-binary @- <<'YAML'\n${yamlScript || ''}YAML`;
+  --data-binary @- <<'${terminator}'\n${body}${lastLineEnd}${terminator}`;
 };
 
 const writeToClipboard = text => {
