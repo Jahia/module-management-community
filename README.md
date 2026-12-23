@@ -331,6 +331,10 @@ by setting the following on the Jahia JVM, which also permits plain `http`:
 -Djahia.modulemanagement.storeIndex.allowInternalHosts=true
 ```
 
+This property covers the catalogue alone. The mirror's module files must be served over `https`, from
+a host listed in `jahia.modulemanagement.storeDownload.allowedHosts`, as
+[Store download URLs](#store-download-urls) states.
+
 Installations using the default `https://store.jahia.com/...` URL are unaffected and need no change.
 
 A NAT64-wrapped **public** address (`64:ff9b::5db8:d822`) is still accepted, so an IPv6-only node
@@ -361,6 +365,52 @@ These are documented rather than closed. Each is a real limit of the control.
   write cannot set it, but it is read live and anything that can call `System.setProperty` (Karaf
   console, JMX, another bundle, a provisioning script) or edit `karaf/etc/system.properties` can.
   Those are root-equivalent on the node.
+
+### Store download URLs
+
+The module offers a version of the store catalogue only when its `downloadUrl` passes these rules:
+
+- It uses `https`, on the host `store.jahia.com` or on a host that the JVM system property below names.
+- Its path ends with the folder of the group, the module and that version, then the file:
+  `…/<group path>/<name>/<version>/<file>` or `…/<group path>/<name>/<name>-<version>/<file>`. For the
+  group `org.jahia.modules`, the group path is `org/jahia/modules`.
+- On `store.jahia.com`, that folder is directly under `/modules/mavenproxy/store/` or
+  `/files/live/sites/store/contents/modules-repository/`.
+- It holds no query, no fragment, no percent-encoding, no quote and no control character.
+
+An installed module gets only the versions that the catalogue lists under its own group, the
+`Jahia-GroupId` of its manifest. A module that moved to another group in the store gets no update until
+you install the version of the new group yourself.
+
+When several groups list the name of a module that is not installed, the module offers the one of a
+Jahia group, `org.jahia` or a group under it. If several Jahia groups list the name, it offers the last
+one of the catalogue. If no Jahia group lists it, the name is not offered.
+
+A version with no `downloadUrl` is not offered. A `downloadUrl` that starts with
+`http://store.jahia.com/` moves to `https`, which the store also serves. A module whose name holds
+other characters than letters, digits, `.`, `_`, `-` and spaces is not offered, nor a version that
+does. The module logs the modules and versions it does not offer at `WARN`, once per catalogue
+refresh.
+
+A catalogue that serves its files from another host, such as an internal store, names that host on
+the Jahia JVM. List several hosts with commas. When the download URLs write a port, even 443, add it
+to the host:
+
+```
+-Djahia.modulemanagement.storeDownload.allowedHosts=store.example.com,mirror.example.com:8443
+```
+
+Like the property above, it is a system property, so the OSGi configuration of the module cannot set it.
+
+**Upgrade impact.** Before this rule, the module installed a version with no `downloadUrl` from its
+Maven coordinate. Three setups lose versions on upgrade:
+
+- A catalogue whose versions have no `downloadUrl`: give each version the URL of its file.
+- A mirror whose module files are on another host than `store.jahia.com`, or on plain `http`: serve
+  them over `https`, and name that host in `jahia.modulemanagement.storeDownload.allowedHosts`.
+- A mirror whose folders do not hold the group path: use the Maven layout.
+
+Installations using the default `https://store.jahia.com/...` catalogue need no change.
 
 ## Contributing
 

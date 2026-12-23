@@ -98,6 +98,7 @@ const ModuleManagementCommunityApp = () => {
     const [isInstallFromStoreOpen, setIsInstallFromStoreOpen] = useState(false);
     const [dryRunResult, setDryRunResult] = useState(null);
     const [isCheckingUpdates, setIsCheckingUpdates] = useState(false);
+    const checkingUpdates = useRef(false);
 
     // ── Queries ────────────────────────────────────────────────────────────────
 
@@ -114,7 +115,9 @@ const ModuleManagementCommunityApp = () => {
     const {data: updatesData, error: updatesError, loading: updatesLoading, refetch: refetchUpdates} = useQuery(AVAILABLE_UPDATES_QUERY, {
         variables: {force: false},
         fetchPolicy: 'cache-and-network',
-        notifyOnNetworkStatusChange: true
+        notifyOnNetworkStatusChange: true,
+        // A refetch after a forced check must not reuse a page load still in flight, whose answer predates the check
+        context: {queryDeduplication: false}
     });
 
     const {data: limitData} = useQuery(UPDATE_LIMIT_QUERY);
@@ -309,7 +312,13 @@ const ModuleManagementCommunityApp = () => {
     }, [client, refetchUpdates]);
 
     // Refresh asks the server to read the store again, instead of its check of the last two hours.
+    // A click during a page load or a poll still checks; a click during a check does nothing.
     const handleRefresh = async () => {
+        if (checkingUpdates.current) {
+            return;
+        }
+
+        checkingUpdates.current = true;
         notify(t('label.fetchUpdates'), ['closeButton', 'closeAfter5s']);
         setIsCheckingUpdates(true);
         try {
@@ -327,6 +336,7 @@ const ModuleManagementCommunityApp = () => {
             console.error('Error checking the updates:', e);
             notify(t('label.fetchUpdatesError'), ['closeButton', 'closeAfter5s']);
         } finally {
+            checkingUpdates.current = false;
             setIsCheckingUpdates(false);
         }
     };
