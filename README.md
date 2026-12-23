@@ -37,7 +37,8 @@ Jahia modules.
 
 ### Requirements on the Jahia server
 
-- Jahia 8.2.1.0 or later, which jcontent 3.7.0 needs.
+- Jahia 8.2.3.11 or later.
+- app-shell 4.1 or later. The UI is a Vite build that registers in app-shell 4.1, and the module declares `app-shell=4.1` in `jahia-depends`.
 - jcontent 3.7.0 or later. The UI uses Moonstone 2.20 components, such as `DataTable`, and the administration loads the Moonstone that jcontent ships: jcontent 3.7.0 is the first release with Moonstone 2.20. The module declares `jcontent=3.7.0` in `jahia-depends`, so Jahia does not start it on an older jcontent. Some Jahia 8.2 images ship an older jcontent: install a newer one first.
 
 ## How to deploy
