@@ -115,7 +115,9 @@ const ModuleManagementCommunityApp = () => {
     const {data: updatesData, error: updatesError, loading: updatesLoading, refetch: refetchUpdates} = useQuery(AVAILABLE_UPDATES_QUERY, {
         variables: {force: false},
         fetchPolicy: 'cache-and-network',
-        notifyOnNetworkStatusChange: true
+        notifyOnNetworkStatusChange: true,
+        // A refetch after a forced check must not reuse a page load still in flight, whose answer predates the check
+        context: {queryDeduplication: false}
     });
 
     const {data: limitData} = useQuery(UPDATE_LIMIT_QUERY);

@@ -291,24 +291,48 @@ describe('Module Management Community — updates toolbar', () => {
     });
 
     it('a Refresh clicked while the page still loads checks the store all the same', () => {
+        let forcedCheckAnswered: () => void;
+        const forcedCheckDone = new Cypress.Promise<void>(resolve => {
+            forcedCheckAnswered = resolve;
+        });
+        let pageLoadHeld = false;
         cy.intercept('POST', '**/modules/graphql', req => {
-            const checks = operationsOf(req.body).filter(operation => operation?.operationName === 'AvailableUpdates');
-            if (checks.some(operation => operation.variables?.force === true)) {
+            const operations = operationsOf(req.body);
+            const index = operations.findIndex(operation => operation?.operationName === 'AvailableUpdates');
+            if (index < 0) {
+                return;
+            }
+
+            if (operations[index].variables?.force === true) {
                 req.alias = 'ForcedCheck';
-            } else if (checks.length > 0) {
-                // The page load answers late, so the click lands while the page loads
-                req.continue(res => {
-                    res.setDelay(5000);
-                });
+                req.continue(() => forcedCheckAnswered());
+            } else if (!pageLoadHeld) {
+                pageLoadHeld = true;
+                // The page load answers after the forced check, so the query that follows the check starts while the page loads.
+                // Its answer is older than the check: an earlier time and one more update.
+                req.continue(res => Cypress.Promise.race([forcedCheckDone.delay(1000), Cypress.Promise.delay(20000)]).then(() => {
+                    const result = operationsOf(res.body)[index]?.data?.admin?.modulesManagement;
+                    if (result) {
+                        result.lastUpdateTime = '2000-01-01T00:00:00Z';
+                        result.availableUpdates = [...(result.availableUpdates ?? []), 'graphql-dxm-provider/0.0.1:99.0.0'];
+                    }
+                }));
             }
         });
         visitPage();
         cy.get('[data-testid="refresh-btn"]', {timeout: 15000}).should('have.attr', 'aria-busy', 'true');
         cy.get('[data-testid="refresh-btn"]').click();
-        cy.wait('@ForcedCheck', {timeout: 30000})
-            .its('request.body')
-            .should(body => expect(operationsOf(body).some(operation => operation?.variables?.force === true), 'a check with force: true').to.equal(true));
-        cy.get('[data-testid="operation-status"]', {timeout: 30000}).should('contain.text', 'Updates checked with the store');
+        cy.wait('@ForcedCheck', {timeout: 30000}).then(({request, response}) => {
+            const index = operationsOf(request.body).findIndex(operation =>
+                operation?.operationName === 'AvailableUpdates' && operation.variables?.force === true);
+            const forcedCheck = operationsOf(response.body)[index]?.data?.admin?.modulesManagement;
+            expect(forcedCheck?.lastUpdateTime, 'the time of the forced check').to.be.a('string');
+            // The page shows the answer that follows the forced check, not the late answer of the page load
+            cy.get('[data-testid="operation-status"]', {timeout: 30000})
+                .should('contain.text', `Updates checked with the store: ${forcedCheck.availableUpdates.length} available`);
+            cy.get('[data-testid="last-update"] time', {timeout: 30000})
+                .should(time => expect(time.attr('datetime'), 'the time of the forced check').to.equal(forcedCheck.lastUpdateTime));
+        });
     });
 
     it('shows the time of the last check next to Refresh, as text that describes the button', () => {
