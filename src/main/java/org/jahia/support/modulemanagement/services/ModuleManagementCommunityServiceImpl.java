@@ -1063,13 +1063,10 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                                           Map<String, String> downloadUrls, Map<String, String> requiredVersions, List<String> notOffered) {
         for (JsonNode vEntry : versionsNode) {
             String version = vEntry.path(VERSION).asText(null);
-            if (!StoreDownloadUrlPolicy.isCoordinate(version)) {
-                notOffered.add(name + "/" + version);
-                continue;
-            }
             String downloadUrl = StoreDownloadUrlPolicy.normalize(vEntry.path("downloadUrl").asText(null));
             String requiredVersion = vEntry.path("requiredVersion").asText(null);
-            if (!StoreDownloadUrlPolicy.isAllowed(downloadUrl, groupId, name, version)) {
+            if (!StoreDownloadUrlPolicy.isCoordinate(version)
+                    || !StoreDownloadUrlPolicy.isAllowed(downloadUrl, groupId, name, version)) {
                 notOffered.add(name + "/" + version);
                 continue;
             }
