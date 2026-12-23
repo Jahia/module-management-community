@@ -34,13 +34,9 @@ public final class StoreDownloadUrlPolicy {
 
     static final String STORE_HOST = "store.jahia.com";
 
-    /**
-     * The folders of the Jahia Store that hold module files. The store serves the second one, the former name of its
-     * site, from the first.
-     */
+    /** The folders of the Jahia Store that hold module files. */
     private static final List<String> STORE_ROOTS = List.of(
             "modules/mavenproxy/store/",
-            "cms/mavenproxy/private-app-store/",
             "files/live/sites/store/contents/modules-repository/");
 
     private static final String HTTPS = "https://";

@@ -31,9 +31,6 @@ public class StoreDownloadUrlPolicyTest {
         assertTrue(isAllowed(MAVEN + "font-awesome/6.5.0/font-awesome-6.5.0.jar", GROUP, "font-awesome", "6.5.0"));
         assertTrue(isAllowed(FILES + "org/jahia/modules/javascript/luxe-jahia-demo/luxe-jahia-demo-1.0.0/luxe_jahia_demo_1.0.0.tgz",
                 "org.jahia.modules.javascript", "luxe-jahia-demo", "1.0.0"));
-        assertTrue("the former name of the site, which the bundled catalogue uses",
-                isAllowed("https://store.jahia.com/cms/mavenproxy/private-app-store/org/jahia/modules/font-awesome/6.5.0/f.jar",
-                        GROUP, "font-awesome", "6.5.0"));
         assertTrue(isAllowed("https://STORE.jahia.com/modules/mavenproxy/store/org/jahia/modules/font-awesome/6.5.0/f.jar", GROUP, "font-awesome", "6.5.0"));
     }
 
@@ -54,6 +51,7 @@ public class StoreDownloadUrlPolicyTest {
         String module = "org/jahia/modules/font-awesome/6.5.0/font-awesome-6.5.0.jar";
         assertFalse(isAllowed("https://store.jahia.com/" + module, GROUP, "font-awesome", "6.5.0"));
         assertFalse(isAllowed("https://store.jahia.com/modules/mavenproxy/other/" + module, GROUP, "font-awesome", "6.5.0"));
+        assertFalse(isAllowed("https://store.jahia.com/cms/mavenproxy/private-app-store/" + module, GROUP, "font-awesome", "6.5.0"));
         assertFalse(isAllowed("https://store.jahia.com/files/live/sites/other/contents/modules-repository/" + module,
                 GROUP, "font-awesome", "6.5.0"));
     }

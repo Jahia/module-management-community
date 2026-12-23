@@ -988,10 +988,22 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         return installed.stream().map(this::storeEntry).filter(Objects::nonNull).findFirst().orElse(null);
     }
 
-    /** The catalogue entries by symbolic name; the last one when several groups list the name. */
+    /**
+     * The catalogue entries by symbolic name. A name that several groups list has the last entry of a Jahia group, and
+     * no entry when none of them is a Jahia group.
+     */
     private Map<String, StoreModuleEntry> storeEntriesByName() {
-        return storeModuleIndex.get().values().stream()
-                .collect(Collectors.toMap(e -> e.name, e -> e, (first, last) -> last));
+        Map<String, StoreModuleEntry> byName = new HashMap<>();
+        storeModuleIndex.get().values().stream().collect(Collectors.groupingBy(e -> e.name)).forEach((name, entries) ->
+                entries.stream()
+                        .filter(e -> entries.size() == 1 || isJahiaGroup(e.groupId))
+                        .reduce((first, last) -> last)
+                        .ifPresent(e -> byName.put(name, e)));
+        return byName;
+    }
+
+    private static boolean isJahiaGroup(String groupId) {
+        return (groupId + ".").startsWith("org.jahia.");
     }
 
     /**

@@ -374,13 +374,17 @@ The module offers a version of the store catalogue only when its `downloadUrl` p
 - Its path ends with the folder of the group, the module and that version, then the file:
   `…/<group path>/<name>/<version>/<file>` or `…/<group path>/<name>/<name>-<version>/<file>`. For the
   group `org.jahia.modules`, the group path is `org/jahia/modules`.
-- On `store.jahia.com`, that folder is directly under `/modules/mavenproxy/store/`,
-  `/cms/mavenproxy/private-app-store/` or `/files/live/sites/store/contents/modules-repository/`.
+- On `store.jahia.com`, that folder is directly under `/modules/mavenproxy/store/` or
+  `/files/live/sites/store/contents/modules-repository/`.
 - It holds no query, no fragment, no percent-encoding, no quote and no control character.
 
 An installed module gets only the versions that the catalogue lists under its own group, the
 `Jahia-GroupId` of its manifest. A module that moved to another group in the store gets no update until
 you install the version of the new group yourself.
+
+When several groups list the name of a module that is not installed, the module offers the one of a
+Jahia group, `org.jahia` or a group under it. If several Jahia groups list the name, it offers the last
+one of the catalogue. If no Jahia group lists it, the name is not offered.
 
 A version with no `downloadUrl` is not offered. A `downloadUrl` that starts with
 `http://store.jahia.com/` moves to `https`, which the store also serves. A module whose name holds

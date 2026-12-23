@@ -77,8 +77,6 @@ public class StoreCatalogueTest {
         load(module("securitytxt", version("1.0.0", MAVEN + "securitytxt/1.0.0/securitytxt-1.0.0.jar")) + ","
                 + moduleOfGroup("org.example", "securitytxt", version("9.0.0", STORE + "org/example/securitytxt/9.0.0/securitytxt-9.0.0.jar")));
 
-        assertEquals("not installed: the last module of the catalogue", Collections.singletonList("9.0.0"), offered("securitytxt"));
-
         installed.add(bundle("securitytxt", "org.jahia.modules"));
         assertEquals(Collections.singletonList("1.0.0"), offered("securitytxt"));
         assertThrows(DataFetchingException.class, () -> service.installBundleVersionFromStore("securitytxt", "9.0.0"));
@@ -88,6 +86,51 @@ public class StoreCatalogueTest {
 
         installed.set(0, bundle("securitytxt", null));
         assertEquals("a bundle with no Jahia-GroupId", Collections.emptyList(), offered("securitytxt"));
+    }
+
+    @Test
+    public void aNameThatSeveralGroupsListGetsTheModuleOfTheJahiaGroup() throws Exception {
+        String jahia = module("securitytxt", version("1.0.0", MAVEN + "securitytxt/1.0.0/securitytxt-1.0.0.jar"));
+        for (String group : Arrays.asList("org.example", "org.jahiaexample.modules")) {
+            String other = moduleOfGroup(group, "securitytxt", version("9.0.0",
+                    STORE + group.replace('.', '/') + "/securitytxt/9.0.0/securitytxt-9.0.0.jar"));
+            for (String catalogue : Arrays.asList(jahia + "," + other, other + "," + jahia)) {
+                load(catalogue);
+
+                assertEquals(catalogue, Collections.singletonList("1.0.0"), offered("securitytxt"));
+                assertEquals(catalogue, Collections.singletonList("org.jahia.modules 1.0.0"), notInstalled());
+                assertThrows(catalogue, DataFetchingException.class, () -> service.installBundleVersionFromStore("securitytxt", "9.0.0"));
+            }
+        }
+    }
+
+    @Test
+    public void orgJahiaItselfIsAJahiaGroup() throws Exception {
+        load(moduleOfGroup("org.jahia", "clock", version("1.0.0", STORE + "org/jahia/clock/1.0.0/clock-1.0.0.jar")) + ","
+                + moduleOfGroup("org.example", "clock", version("9.0.0", STORE + "org/example/clock/9.0.0/clock-9.0.0.jar")));
+
+        assertEquals(Collections.singletonList("org.jahia 1.0.0"), notInstalled());
+    }
+
+    @Test
+    public void aNameThatSeveralJahiaGroupsListGetsTheLastOfThem() throws Exception {
+        load(module("securitytxt", version("1.0.0", MAVEN + "securitytxt/1.0.0/securitytxt-1.0.0.jar")) + ","
+                + moduleOfGroup("org.jahia.community", "securitytxt", version("2.0.6", STORE + "org/jahia/community/securitytxt/2.0.6/securitytxt-2.0.6.jar")) + ","
+                + moduleOfGroup("org.example", "securitytxt", version("9.0.0", STORE + "org/example/securitytxt/9.0.0/securitytxt-9.0.0.jar")));
+
+        assertEquals(Collections.singletonList("2.0.6"), offered("securitytxt"));
+        assertEquals(Collections.singletonList("org.jahia.community 2.0.6"), notInstalled());
+    }
+
+    @Test
+    public void aNameThatSeveralOtherGroupsListIsNotOffered() throws Exception {
+        String first = moduleOfGroup("org.example", "clock", version("1.0.0", STORE + "org/example/clock/1.0.0/clock-1.0.0.jar"));
+        load(first);
+        assertEquals("one group alone", Collections.singletonList("org.example 1.0.0"), notInstalled());
+
+        load(first + "," + moduleOfGroup("com.example", "clock", version("2.0.0", STORE + "com/example/clock/2.0.0/clock-2.0.0.jar")));
+        assertEquals(Collections.emptyList(), offered("clock"));
+        assertEquals(Collections.emptyList(), notInstalled());
     }
 
     @Test
@@ -126,6 +169,11 @@ public class StoreCatalogueTest {
 
     private List<String> offered(String name) {
         return service.getStoreVersionsForBundle(name).stream().map(info -> info.get("version")).collect(Collectors.toList());
+    }
+
+    private List<String> notInstalled() {
+        return service.getStoreModulesNotInstalled(null).stream()
+                .map(info -> info.get("groupId") + " " + info.get("latestVersion")).collect(Collectors.toList());
     }
 
     private static Bundle bundle(String symbolicName, String groupId) {
