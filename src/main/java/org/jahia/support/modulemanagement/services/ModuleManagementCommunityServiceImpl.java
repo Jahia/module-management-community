@@ -47,6 +47,7 @@ import org.jahia.support.modulemanagement.UpdateModulesResult;
 import org.jahia.support.modulemanagement.config.ModuleManagementCommunityConfig;
 import org.jahia.support.modulemanagement.dependencies.ModuleDependencies;
 import org.jahia.support.modulemanagement.dependencies.UpdateDependencyCheck;
+import org.jahia.support.modulemanagement.store.StoreDownloadUrlPolicy;
 import org.jahia.support.modulemanagement.store.StoreIndexHttpFetcher;
 import org.jahia.support.modulemanagement.store.StoreIndexUrlRejectedException;
 import org.jahia.support.modulemanagement.store.StoreIndexUrlValidator;
@@ -169,7 +170,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
          */
         final List<String> versions;
         /**
-         * version → direct download URL (may be empty for some versions).
+         * version → download URL; each version of {@link #versions} has one that {@code StoreDownloadUrlPolicy} accepts.
          */
         final Map<String, String> downloadUrls;
         /**
@@ -476,6 +477,11 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         return new UpdatePlan(sorted, dependencies);
     }
 
+    /** The text of a single-quoted YAML scalar, in which a single quote is written twice */
+    static String yamlQuoted(String value) {
+        return value == null ? null : value.replace("'", "''");
+    }
+
     /**
      * Builds the provisioning script that installs or upgrades each update.
      *
@@ -487,7 +493,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         StringBuilder sb = new StringBuilder();
         sb.append(YAML_INSTALL_OR_UPGRADE);
         for (String bundleKey : updates) {
-            sb.append(YAML_URL_PREFIX).append(downloadUrls.get(bundleKey)).append("'\n");
+            sb.append(YAML_URL_PREFIX).append(yamlQuoted(downloadUrls.get(bundleKey))).append("'\n");
             int startLevel = startLevels.applyAsInt(bundleKey);
             if (startLevel != moduleStartLevel) {
                 sb.append(YAML_START_LEVEL).append(startLevel).append("\n");
@@ -771,7 +777,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     }
 
     private boolean lookupBundle(Bundle bundle, String symbolicName, VersionScheme vs, Map<String, String> updates) {
-        StoreModuleEntry entry = storeModuleIndex.get().get(symbolicName);
+        StoreModuleEntry entry = storeEntry(bundle);
         if (entry == null) {
             logger.debug("Module {} not found in store index", symbolicName);
             return false;
@@ -787,11 +793,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                 return false;
             }
             String key = symbolicName + "/" + bundle.getVersion() + " : " + latestVersionStr;
-            // Prefer the direct download URL; fall back to an mvn: coordinate
-            String url = entry.downloadUrls.getOrDefault(
-                    latestVersionStr,
-                    MVN_PREFIX + entry.groupId + "/" + symbolicName + "/" + latestVersionStr);
-            updates.put(key, url);
+            updates.put(key, entry.downloadUrls.get(latestVersionStr));
             logger.debug("Store update found: {} {} → {}", symbolicName, bundle.getVersion(), latestVersionStr);
             return true;
         } catch (InvalidVersionSpecificationException e) {
@@ -959,8 +961,53 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         }
     }
 
+    private static String storeKey(String groupId, String name) {
+        return groupId + ":" + name;
+    }
+
     /**
-     * Parse the store module-list JSON into a map keyed by OSGi symbolic name.
+     * Returns the catalogue entry of an installed bundle, or {@code null}: the one of its own {@code Jahia-GroupId}, so
+     * a module of another group that has its name is never an update of it.
+     */
+    private StoreModuleEntry storeEntry(Bundle bundle) {
+        String groupId = bundle.getHeaders().get(JAHIA_GROUP_ID);
+        return groupId == null ? null : storeModuleIndex.get().get(storeKey(groupId, bundle.getSymbolicName()));
+    }
+
+    /**
+     * Returns the catalogue entry of {@code symbolicName}, or {@code null}. While a bundle of that name is installed,
+     * it is the entry of an installed bundle.
+     */
+    private StoreModuleEntry storeEntry(String symbolicName) {
+        List<Bundle> installed = Arrays.stream(bundleContext.getBundles())
+                .filter(b -> b.getState() != Bundle.UNINSTALLED && symbolicName.equals(b.getSymbolicName()))
+                .collect(Collectors.toList());
+        if (installed.isEmpty()) {
+            return storeEntriesByName().get(symbolicName);
+        }
+        return installed.stream().map(this::storeEntry).filter(Objects::nonNull).findFirst().orElse(null);
+    }
+
+    /**
+     * The catalogue entries by symbolic name. A name that several groups list has the last entry of a Jahia group, and
+     * no entry when none of them is a Jahia group.
+     */
+    private Map<String, StoreModuleEntry> storeEntriesByName() {
+        Map<String, StoreModuleEntry> byName = new HashMap<>();
+        storeModuleIndex.get().values().stream().collect(Collectors.groupingBy(e -> e.name)).forEach((name, entries) ->
+                entries.stream()
+                        .filter(e -> entries.size() == 1 || isJahiaGroup(e.groupId))
+                        .reduce((first, last) -> last)
+                        .ifPresent(e -> byName.put(name, e)));
+        return byName;
+    }
+
+    private static boolean isJahiaGroup(String groupId) {
+        return (groupId + ".").startsWith("org.jahia.");
+    }
+
+    /**
+     * Parse the store module-list JSON into a map keyed by group id and OSGi symbolic name, in the order of the JSON.
      * Each version entry's {@code requiredVersion} (e.g. {@code "version-8.1.6.0"})
      * is stored after stripping the {@code "version-"} prefix so it can be compared
      * directly against {@link #jahiaVersion}.
@@ -968,19 +1015,25 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     Map<String, StoreModuleEntry> buildStoreIndex(String json) throws IOException {
         ObjectMapper mapper = new ObjectMapper();
         JsonNode root = mapper.readTree(json);
-        Map<String, StoreModuleEntry> index = new HashMap<>();
+        Map<String, StoreModuleEntry> index = new LinkedHashMap<>();
+        List<String> notOffered = new ArrayList<>();
         Iterable<JsonNode> repositories = root.isArray() ? root : Collections.singletonList(root);
         for (JsonNode repo : repositories) {
             JsonNode modulesNode = repo.get("modules");
             if (modulesNode == null || !modulesNode.isArray()) {
                 continue;
             }
-            parseModules(modulesNode, index);
+            parseModules(modulesNode, index, notOffered);
+        }
+        if (!notOffered.isEmpty()) {
+            logger.warn("Store catalogue: {} module(s) or version(s) not offered, their name, version or download URL breaks "
+                    + "the rules of the README section Store download URLs (JVM property {}): {}",
+                    notOffered.size(), StoreDownloadUrlPolicy.ALLOWED_HOSTS_PROPERTY, notOffered);
         }
         return index;
     }
 
-    private static void parseModules(JsonNode modulesNode, Map<String, StoreModuleEntry> index) {
+    private static void parseModules(JsonNode modulesNode, Map<String, StoreModuleEntry> index, List<String> notOffered) {
         for (JsonNode mod : modulesNode) {
             // Only index proper Jahia forge modules — skip content nodes of other types
             if (!"jnt:forgeModule".equals(mod.path("jcrprimarytype").asText(null))) {
@@ -988,7 +1041,8 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             }
             String name = mod.path("name").asText(null);
             String groupId = mod.path(GROUP_ID).asText(null);
-            if (name == null || groupId == null) {
+            if (!StoreDownloadUrlPolicy.isCoordinate(name)) {
+                notOffered.add(String.valueOf(name));
                 continue;
             }
             JsonNode versionsNode = mod.path("versions");
@@ -998,25 +1052,29 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             List<String> versions = new ArrayList<>();
             Map<String, String> downloadUrls = new LinkedHashMap<>();
             Map<String, String> requiredVersions = new LinkedHashMap<>();
-            parseVersionsNode(versionsNode, versions, downloadUrls, requiredVersions);
+            parseVersionsNode(groupId, name, versionsNode, versions, downloadUrls, requiredVersions, notOffered);
             if (!versions.isEmpty()) {
-                index.put(name, new StoreModuleEntry(mod, versions, downloadUrls, requiredVersions));
+                index.put(storeKey(groupId, name), new StoreModuleEntry(mod, versions, downloadUrls, requiredVersions));
             }
         }
     }
 
-    private static void parseVersionsNode(JsonNode versionsNode, List<String> versions, Map<String, String> downloadUrls, Map<String, String> requiredVersions) {
+    private static void parseVersionsNode(String groupId, String name, JsonNode versionsNode, List<String> versions,
+                                          Map<String, String> downloadUrls, Map<String, String> requiredVersions, List<String> notOffered) {
         for (JsonNode vEntry : versionsNode) {
             String version = vEntry.path(VERSION).asText(null);
-            if (version == null || version.isEmpty()) {
+            if (!StoreDownloadUrlPolicy.isCoordinate(version)) {
+                notOffered.add(name + "/" + version);
                 continue;
             }
-            String downloadUrl = vEntry.path("downloadUrl").asText(null);
+            String downloadUrl = StoreDownloadUrlPolicy.normalize(vEntry.path("downloadUrl").asText(null));
             String requiredVersion = vEntry.path("requiredVersion").asText(null);
-            versions.add(version);
-            if (downloadUrl != null && !downloadUrl.isEmpty()) {
-                downloadUrls.put(version, downloadUrl);
+            if (!StoreDownloadUrlPolicy.isAllowed(downloadUrl, groupId, name, version)) {
+                notOffered.add(name + "/" + version);
+                continue;
             }
+            downloadUrls.put(version, downloadUrl);
+            versions.add(version);
             if (requiredVersion != null && requiredVersion.startsWith("version-")) {
                 requiredVersions.put(version,
                         StringUtils.substringAfter(requiredVersion, "version-"));
@@ -1578,10 +1636,9 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
     @Override
     public Map<String, String> getStoreStatuses() {
-        Map<String, StoreModuleEntry> index = storeModuleIndex.get();
         Map<String, String> statuses = new TreeMap<>();
         for (Bundle bundle : bundleContext.getBundles()) {
-            StoreModuleEntry entry = index.get(bundle.getSymbolicName());
+            StoreModuleEntry entry = storeEntry(bundle);
             if (entry != null && entry.status != null) {
                 statuses.put(bundle.getSymbolicName(), entry.status);
             }
@@ -1591,7 +1648,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
     @Override
     public List<Map<String, String>> getStoreVersionsForBundle(String symbolicName) {
-        StoreModuleEntry entry = storeModuleIndex.get().get(symbolicName);
+        StoreModuleEntry entry = storeEntry(symbolicName);
         if (entry == null) {
             return Collections.emptyList();
         }
@@ -1631,7 +1688,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         VersionScheme vs = new GenericVersionScheme();
         String lowerSearch = searchTerm != null ? searchTerm.toLowerCase() : "";
 
-        return storeModuleIndex.get().values().stream()
+        return storeEntriesByName().values().stream()
                 .filter(e -> !installed.contains(e.name))
                 .filter(e -> lowerSearch.isEmpty() || e.name.toLowerCase().contains(lowerSearch))
                 .map(e -> {
@@ -1687,7 +1744,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         List<String> skipped = new ArrayList<>();
 
         for (String name : symbolicNames) {
-            StoreModuleEntry entry = storeModuleIndex.get().get(name);
+            StoreModuleEntry entry = storeEntry(name);
             if (entry == null) {
                 skipped.add(name + " (not in store index)");
                 continue;
@@ -1710,11 +1767,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                 continue;
             }
 
-            String url = entry.downloadUrls.getOrDefault(
-                    version,
-                    MVN_PREFIX + entry.groupId + "/" + name + "/" + version
-            );
-            sb.append(YAML_URL_PREFIX).append(url).append("'\n");
+            sb.append(YAML_URL_PREFIX).append(yamlQuoted(entry.downloadUrls.get(version))).append("'\n");
             included.add(name + "@" + version);
         }
 
@@ -1760,7 +1813,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
     @Override
     public String installBundleVersionFromStore(String symbolicName, String version) throws IOException {
-        StoreModuleEntry entry = storeModuleIndex.get().get(symbolicName);
+        StoreModuleEntry entry = storeEntry(symbolicName);
         if (entry == null) {
             throw new DataFetchingException("Module '" + symbolicName + "' not found in store index — " +
                     "call refreshStoreIndex() to populate the catalogue");
@@ -1769,13 +1822,10 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             throw new DataFetchingException("Version '" + version + "' of module '" + symbolicName +
                     "' not found in store index");
         }
-        // Prefer the direct download URL; fall back to a Maven coordinate
-        String url = entry.downloadUrls.getOrDefault(
-                version,
-                MVN_PREFIX + entry.groupId + "/" + symbolicName + "/" + version);
+        String url = entry.downloadUrls.get(version);
 
         String yamlScript = YAML_INSTALL_OR_UPGRADE +
-                YAML_URL_PREFIX + url + "'\n" +
+                YAML_URL_PREFIX + yamlQuoted(url) + "'\n" +
                 YAML_AUTOSTART_TRUE +
                 "  uninstallPreviousVersion: true\n" +
                 "  ignoreChecks: true\n" +
