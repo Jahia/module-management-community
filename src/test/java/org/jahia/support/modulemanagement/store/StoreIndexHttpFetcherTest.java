@@ -11,7 +11,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.URL;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
@@ -103,6 +103,19 @@ public class StoreIndexHttpFetcherTest {
 
         // Assert
         assertEquals("{\"rel\":true}", json);
+    }
+
+    @Test
+    public void resolvesARelativePathRedirectFromAUrlWithNoPath() throws Exception {
+        // Arrange
+        serve("/", 302, "", "nested/target");
+        serve("/nested/target", 200, "{\"nested\":true}", null);
+
+        // Act
+        String json = StoreIndexHttpFetcher.fetchJson(baseUrl);
+
+        // Assert
+        assertEquals("{\"nested\":true}", json);
     }
 
     @Test
@@ -215,8 +228,8 @@ public class StoreIndexHttpFetcherTest {
             exchange.close();
         });
 
-        // Act: the exact shape of the vulnerable code, with no policy in the way.
-        HttpURLConnection connection = (HttpURLConnection) new URL(baseUrl + "/unvalidated").openConnection();
+        // Act: the shape of the vulnerable code, with no policy in the way.
+        HttpURLConnection connection = (HttpURLConnection) URI.create(baseUrl + "/unvalidated").toURL().openConnection();
         connection.setConnectTimeout(2_000);
         connection.setReadTimeout(2_000);
         assertEquals(200, connection.getResponseCode());

@@ -100,6 +100,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
     // ── Internal string constants (de-duplicated literals) ───────────────────────
     private static final String VERSION = "version";
+    private static final String GROUP_ID = "groupId";
     private static final String JAHIA_GROUP_ID = "Jahia-GroupId";
     private static final String JCR_CONTENT = "jcr:content";
     private static final String JCR_DATA = "jcr:data";
@@ -177,15 +178,14 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
          */
         final Map<String, String> requiredVersions;
 
-        StoreModuleEntry(String name, String groupId, String storeUrl, String title, String icon, String status,
-                         List<String> versions, Map<String, String> downloadUrls,
+        StoreModuleEntry(JsonNode module, List<String> versions, Map<String, String> downloadUrls,
                          Map<String, String> requiredVersions) {
-            this.name = name;
-            this.groupId = groupId;
-            this.storeUrl = storeUrl;
-            this.title = title;
-            this.icon = icon;
-            this.status = status;
+            this.name = module.path("name").asText(null);
+            this.groupId = module.path(GROUP_ID).asText(null);
+            this.storeUrl = module.path("remoteUrl").asText(null);
+            this.title = module.path("title").asText(null);
+            this.icon = module.path("icon").asText(null);
+            this.status = StringUtils.trimToNull(module.path("status").asText(null));
             this.versions = versions;
             this.downloadUrls = downloadUrls;
             this.requiredVersions = requiredVersions;
@@ -1040,16 +1040,11 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                 continue;
             }
             String name = mod.path("name").asText(null);
-            String groupId = mod.path("groupId").asText(null);
+            String groupId = mod.path(GROUP_ID).asText(null);
             if (!StoreDownloadUrlPolicy.isCoordinate(name)) {
                 notOffered.add(String.valueOf(name));
                 continue;
             }
-            // Module-level store page URL (same for all versions of this module)
-            String storeUrl = mod.path("remoteUrl").asText(null);
-            String title = mod.path("title").asText(null);
-            String icon = mod.path("icon").asText(null);
-            String status = StringUtils.trimToNull(mod.path("status").asText(null));
             JsonNode versionsNode = mod.path("versions");
             if (!versionsNode.isArray() || versionsNode.isEmpty()) {
                 continue;
@@ -1059,8 +1054,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             Map<String, String> requiredVersions = new LinkedHashMap<>();
             parseVersionsNode(groupId, name, versionsNode, versions, downloadUrls, requiredVersions, notOffered);
             if (!versions.isEmpty()) {
-                index.put(storeKey(groupId, name), new StoreModuleEntry(name, groupId, storeUrl, title, icon, status,
-                        versions, downloadUrls, requiredVersions));
+                index.put(storeKey(groupId, name), new StoreModuleEntry(mod, versions, downloadUrls, requiredVersions));
             }
         }
     }
@@ -1069,13 +1063,10 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                                           Map<String, String> downloadUrls, Map<String, String> requiredVersions, List<String> notOffered) {
         for (JsonNode vEntry : versionsNode) {
             String version = vEntry.path(VERSION).asText(null);
-            if (!StoreDownloadUrlPolicy.isCoordinate(version)) {
-                notOffered.add(name + "/" + version);
-                continue;
-            }
             String downloadUrl = StoreDownloadUrlPolicy.normalize(vEntry.path("downloadUrl").asText(null));
             String requiredVersion = vEntry.path("requiredVersion").asText(null);
-            if (!StoreDownloadUrlPolicy.isAllowed(downloadUrl, groupId, name, version)) {
+            if (!StoreDownloadUrlPolicy.isCoordinate(version)
+                    || !StoreDownloadUrlPolicy.isAllowed(downloadUrl, groupId, name, version)) {
                 notOffered.add(name + "/" + version);
                 continue;
             }
@@ -1721,7 +1712,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                     result.put("icon", e.icon != null ? e.icon : "");
                     result.put("latestVersion", latestVersion);
                     result.put("storeUrl", e.storeUrl != null ? e.storeUrl : "");
-                    result.put("groupId", e.groupId != null ? e.groupId : "");
+                    result.put(GROUP_ID, e.groupId != null ? e.groupId : "");
                     return result;
                 })
                 .filter(Objects::nonNull)

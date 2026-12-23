@@ -98,67 +98,19 @@ public final class UpdatePreflight {
      */
     public static Result check(Map<String, ModuleDependencies> targets, Map<String, ModuleDependencies> active,
                                Map<String, String> uncheckedVersions) {
-        Map<String, ModuleDependencies> sortedTargets = new TreeMap<>(targets);
-        Map<String, ModuleDependencies> sortedActive = new TreeMap<>(active);
-        Set<String> unchecked = uncheckedVersions.keySet();
-        // the modules after the batch before any checked update applies: an unchecked update replaces its module
-        Map<String, ModuleDependencies> base = new TreeMap<>(active);
-        Set<String> uncheckedIdentifiers = new HashSet<>();
-        uncheckedVersions.forEach((name, version) -> {
-            Set<String> moduleIdentifiers = identifiers(name, active);
-            ModuleDependencies identities = ModuleDependencies.identities(name, version, moduleIdentifiers);
-            if (identities == null) {
-                uncheckedIdentifiers.addAll(moduleIdentifiers);
-            } else {
-                base.put(name, identities);
-            }
-        });
-        Map<String, String> skipped = new LinkedHashMap<>();
-        String toSkip;
+        Batch batch = new Batch(targets, active, uncheckedVersions);
+        boolean skippedOne;
         do {
-            toSkip = null;
-            Failure induced = null;
-            String inducedName = null;
-            Map<String, ModuleDependencies> after = stateAfter(sortedTargets, base, skipped);
-            for (Map.Entry<String, ModuleDependencies> target : sortedTargets.entrySet()) {
-                if (skipped.containsKey(target.getKey())) {
-                    continue;
-                }
-                Failure failure = failureOf(target.getKey(), target.getValue(), sortedTargets, sortedActive, skipped,
-                        after, unchecked, uncheckedIdentifiers);
-                if (failure != null && !failure.inducedByAnotherUpdate) {
-                    toSkip = target.getKey();
-                    skipped.put(toSkip, failure.reason);
-                    break;
-                }
-                if (failure != null && induced == null) {
-                    induced = failure;
-                    inducedName = target.getKey();
-                }
-            }
-            if (toSkip == null && induced != null) {
-                toSkip = inducedName;
-                skipped.put(toSkip, induced.reason);
-            }
-        } while (toSkip != null);
-
+            skippedOne = batch.skipNext();
+        } while (skippedOne);
         boolean appliedAgain;
         do {
-            appliedAgain = false;
-            for (String name : new ArrayList<>(skipped.keySet())) {
-                skipped.remove(name);
-                Failure failure = firstFailure(sortedTargets, sortedActive, base, skipped, unchecked, uncheckedIdentifiers);
-                if (failure != null) {
-                    skipped.put(name, failure.reason);
-                } else {
-                    appliedAgain = true;
-                }
-            }
+            appliedAgain = batch.applySkippedAgain();
         } while (appliedAgain);
 
-        Set<String> accepted = new TreeSet<>(sortedTargets.keySet());
-        accepted.removeAll(skipped.keySet());
-        return new Result(accepted, skipped, assumedMet(accepted, sortedTargets, uncheckedIdentifiers));
+        Set<String> accepted = new TreeSet<>(batch.targets.keySet());
+        accepted.removeAll(batch.skipped.keySet());
+        return new Result(accepted, batch.skipped, assumedMet(accepted, batch.targets, batch.uncheckedIdentifiers));
     }
 
     private static Map<String, String> assumedMet(Set<String> accepted, Map<String, ModuleDependencies> targets,
@@ -178,141 +130,194 @@ public final class UpdatePreflight {
         return assumed;
     }
 
-    private static Set<String> identifiers(String name, Map<String, ModuleDependencies> active) {
-        Set<String> identifiers = new LinkedHashSet<>();
-        identifiers.add(name);
-        ModuleDependencies module = active.get(name);
-        if (module != null) {
-            for (Map<String, Object> capability : module.getCapabilities()) {
-                Object identifier = capability.get(OSGI_CAPABILITY_MODULE_DEPENDENCIES_KEY);
-                if (identifier instanceof String) {
-                    identifiers.add((String) identifier);
+    /** A batch of updates, and the updates skipped so far. */
+    private static final class Batch {
+        private final Map<String, ModuleDependencies> targets;
+        private final Map<String, ModuleDependencies> active;
+        // the modules after the batch before any checked update applies: an unchecked update replaces its module
+        private final Map<String, ModuleDependencies> base;
+        private final Set<String> unchecked;
+        private final Set<String> uncheckedIdentifiers = new HashSet<>();
+        private final Map<String, String> skipped = new LinkedHashMap<>();
+
+        private Batch(Map<String, ModuleDependencies> targets, Map<String, ModuleDependencies> active,
+                      Map<String, String> uncheckedVersions) {
+            this.targets = new TreeMap<>(targets);
+            this.active = new TreeMap<>(active);
+            this.base = new TreeMap<>(active);
+            this.unchecked = uncheckedVersions.keySet();
+            uncheckedVersions.forEach((name, version) -> {
+                Set<String> moduleIdentifiers = identifiers(name, active);
+                ModuleDependencies identities = ModuleDependencies.identities(name, version, moduleIdentifiers);
+                if (identities == null) {
+                    uncheckedIdentifiers.addAll(moduleIdentifiers);
+                } else {
+                    base.put(name, identities);
+                }
+            });
+        }
+
+        /**
+         * Skips the first update that fails on its own, or else the first update that fails only because
+         * another update of the batch changes a module.
+         *
+         * @return whether an update was skipped
+         */
+        private boolean skipNext() {
+            Failure induced = null;
+            String inducedName = null;
+            Map<String, ModuleDependencies> after = stateAfter();
+            for (Map.Entry<String, ModuleDependencies> target : targets.entrySet()) {
+                Failure failure = skipped.containsKey(target.getKey()) ? null
+                        : failureOf(target.getKey(), target.getValue(), after);
+                if (failure != null && !failure.inducedByAnotherUpdate) {
+                    skipped.put(target.getKey(), failure.reason);
+                    return true;
+                }
+                if (failure != null && induced == null) {
+                    induced = failure;
+                    inducedName = target.getKey();
                 }
             }
-        }
-        return identifiers;
-    }
-
-    private static Map<String, ModuleDependencies> stateAfter(Map<String, ModuleDependencies> targets,
-                                                              Map<String, ModuleDependencies> base,
-                                                              Map<String, String> skipped) {
-        Map<String, ModuleDependencies> after = new HashMap<>(base);
-        targets.forEach((name, target) -> {
-            if (!skipped.containsKey(name)) {
-                after.put(name, target);
-            }
-        });
-        return after;
-    }
-
-    private static Failure firstFailure(Map<String, ModuleDependencies> targets, Map<String, ModuleDependencies> active,
-                                        Map<String, ModuleDependencies> base, Map<String, String> skipped,
-                                        Set<String> unchecked, Set<String> uncheckedIdentifiers) {
-        Map<String, ModuleDependencies> after = stateAfter(targets, base, skipped);
-        for (Map.Entry<String, ModuleDependencies> target : targets.entrySet()) {
-            if (skipped.containsKey(target.getKey())) {
-                continue;
-            }
-            Failure failure = failureOf(target.getKey(), target.getValue(), targets, active, skipped, after, unchecked,
-                    uncheckedIdentifiers);
-            if (failure != null) {
-                return failure;
-            }
-        }
-        return null;
-    }
-
-    // a failure of the update itself comes before a failure that another update of the batch induces
-    private static Failure failureOf(String name, ModuleDependencies target,
-                                     Map<String, ModuleDependencies> targets,
-                                     Map<String, ModuleDependencies> active,
-                                     Map<String, String> skipped,
-                                     Map<String, ModuleDependencies> after,
-                                     Set<String> unchecked, Set<String> uncheckedIdentifiers) {
-        Failure unmet = unmetDependency(name, target, targets, active, skipped, after, uncheckedIdentifiers);
-        if (unmet != null && !unmet.inducedByAnotherUpdate) {
-            return unmet;
-        }
-        Failure broken = brokenDependent(name, target, targets, active, skipped, after, unchecked);
-        return broken != null ? broken : unmet;
-    }
-
-    private static Failure unmetDependency(String name, ModuleDependencies target,
-                                           Map<String, ModuleDependencies> targets,
-                                           Map<String, ModuleDependencies> active,
-                                           Map<String, String> skipped,
-                                           Map<String, ModuleDependencies> after,
-                                           Set<String> uncheckedIdentifiers) {
-        Failure induced = null;
-        for (ModuleDependencies.Requirement requirement : target.getRequirements()) {
-            if (requirement.isOptional() || requirement.namesAnyModule(uncheckedIdentifiers)
-                    || isProvided(requirement, after.values())) {
-                continue;
-            }
-            String reason = String.format("%s %s requires %s, which no active module provides after the update",
-                    target.getSymbolicName(), target.getVersion(), requirement);
-            if (!isMetByThePreviousVersionOfAnotherUpdate(requirement, name, targets, active, skipped)) {
-                return new Failure(reason, false);
-            }
-            if (induced == null) {
-                induced = new Failure(reason, true);
-            }
-        }
-        return induced;
-    }
-
-    private static boolean isMetByThePreviousVersionOfAnotherUpdate(ModuleDependencies.Requirement requirement, String name,
-                                                                    Map<String, ModuleDependencies> targets,
-                                                                    Map<String, ModuleDependencies> active,
-                                                                    Map<String, String> skipped) {
-        for (String other : targets.keySet()) {
-            ModuleDependencies previous = active.get(other);
-            if (!other.equals(name) && !skipped.containsKey(other) && previous != null
-                    && isProvided(requirement, Collections.singleton(previous))) {
+            if (induced != null) {
+                skipped.put(inducedName, induced.reason);
                 return true;
             }
+            return false;
         }
-        return false;
-    }
 
-    private static Failure brokenDependent(String name, ModuleDependencies target,
-                                           Map<String, ModuleDependencies> targets,
-                                           Map<String, ModuleDependencies> active,
-                                           Map<String, String> skipped,
-                                           Map<String, ModuleDependencies> after,
-                                           Set<String> unchecked) {
-        ModuleDependencies previous = active.get(name);
-        if (previous == null) {
-            return null;
-        }
-        for (ModuleDependencies dependent : active.values()) {
-            String dependentName = dependent.getSymbolicName();
-            boolean staysAsIs = !unchecked.contains(dependentName)
-                    && (!targets.containsKey(dependentName) || skipped.containsKey(dependentName));
-            if (!staysAsIs) {
-                continue;
-            }
-            for (ModuleDependencies.Requirement requirement : dependent.getRequirements()) {
-                if (!requirement.isOptional()
-                        && !isProvided(requirement, after.values())
-                        && isProvided(requirement, Collections.singleton(previous))) {
-                    String reason = String.format("%s %s would break %s %s, which requires %s",
-                            name, target.getVersion(), dependentName, dependent.getVersion(), requirement);
-                    return new Failure(reason, false);
+        /**
+         * Tries each skipped update again, and applies it when the batch with it fails no update.
+         *
+         * @return whether an update was applied again
+         */
+        private boolean applySkippedAgain() {
+            boolean appliedAgain = false;
+            for (String name : new ArrayList<>(skipped.keySet())) {
+                skipped.remove(name);
+                Failure failure = firstFailure();
+                if (failure != null) {
+                    skipped.put(name, failure.reason);
+                } else {
+                    appliedAgain = true;
                 }
             }
+            return appliedAgain;
         }
-        return null;
-    }
 
-    private static boolean isProvided(ModuleDependencies.Requirement requirement, Iterable<ModuleDependencies> modules) {
-        for (ModuleDependencies module : modules) {
-            for (Map<String, Object> capability : module.getCapabilities()) {
-                if (requirement.isSatisfiedBy(capability)) {
+        private Map<String, ModuleDependencies> stateAfter() {
+            Map<String, ModuleDependencies> after = new HashMap<>(base);
+            targets.forEach((name, target) -> {
+                if (!skipped.containsKey(name)) {
+                    after.put(name, target);
+                }
+            });
+            return after;
+        }
+
+        private Failure firstFailure() {
+            Map<String, ModuleDependencies> after = stateAfter();
+            for (Map.Entry<String, ModuleDependencies> target : targets.entrySet()) {
+                if (skipped.containsKey(target.getKey())) {
+                    continue;
+                }
+                Failure failure = failureOf(target.getKey(), target.getValue(), after);
+                if (failure != null) {
+                    return failure;
+                }
+            }
+            return null;
+        }
+
+        // a failure of the update itself comes before a failure that another update of the batch induces
+        private Failure failureOf(String name, ModuleDependencies target, Map<String, ModuleDependencies> after) {
+            Failure unmet = unmetDependency(name, target, after);
+            if (unmet != null && !unmet.inducedByAnotherUpdate) {
+                return unmet;
+            }
+            Failure broken = brokenDependent(name, target, after);
+            return broken != null ? broken : unmet;
+        }
+
+        private Failure unmetDependency(String name, ModuleDependencies target, Map<String, ModuleDependencies> after) {
+            Failure induced = null;
+            for (ModuleDependencies.Requirement requirement : target.getRequirements()) {
+                if (requirement.isOptional() || requirement.namesAnyModule(uncheckedIdentifiers)
+                        || isProvided(requirement, after.values())) {
+                    continue;
+                }
+                String reason = String.format("%s %s requires %s, which no active module provides after the update",
+                        target.getSymbolicName(), target.getVersion(), requirement);
+                if (!isMetByThePreviousVersionOfAnotherUpdate(requirement, name)) {
+                    return new Failure(reason, false);
+                }
+                if (induced == null) {
+                    induced = new Failure(reason, true);
+                }
+            }
+            return induced;
+        }
+
+        private boolean isMetByThePreviousVersionOfAnotherUpdate(ModuleDependencies.Requirement requirement, String name) {
+            for (String other : targets.keySet()) {
+                ModuleDependencies previous = active.get(other);
+                if (!other.equals(name) && !skipped.containsKey(other) && previous != null
+                        && isProvided(requirement, Collections.singleton(previous))) {
                     return true;
                 }
             }
+            return false;
         }
-        return false;
+
+        private Failure brokenDependent(String name, ModuleDependencies target, Map<String, ModuleDependencies> after) {
+            ModuleDependencies previous = active.get(name);
+            if (previous == null) {
+                return null;
+            }
+            for (ModuleDependencies dependent : active.values()) {
+                String dependentName = dependent.getSymbolicName();
+                boolean staysAsIs = !unchecked.contains(dependentName)
+                        && (!targets.containsKey(dependentName) || skipped.containsKey(dependentName));
+                if (!staysAsIs) {
+                    continue;
+                }
+                for (ModuleDependencies.Requirement requirement : dependent.getRequirements()) {
+                    if (!requirement.isOptional()
+                            && !isProvided(requirement, after.values())
+                            && isProvided(requirement, Collections.singleton(previous))) {
+                        String reason = String.format("%s %s would break %s %s, which requires %s",
+                                name, target.getVersion(), dependentName, dependent.getVersion(), requirement);
+                        return new Failure(reason, false);
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static boolean isProvided(ModuleDependencies.Requirement requirement, Iterable<ModuleDependencies> modules) {
+            for (ModuleDependencies module : modules) {
+                for (Map<String, Object> capability : module.getCapabilities()) {
+                    if (requirement.isSatisfiedBy(capability)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static Set<String> identifiers(String name, Map<String, ModuleDependencies> active) {
+            Set<String> identifiers = new LinkedHashSet<>();
+            identifiers.add(name);
+            ModuleDependencies module = active.get(name);
+            if (module != null) {
+                for (Map<String, Object> capability : module.getCapabilities()) {
+                    Object identifier = capability.get(OSGI_CAPABILITY_MODULE_DEPENDENCIES_KEY);
+                    if (identifier instanceof String) {
+                        identifiers.add((String) identifier);
+                    }
+                }
+            }
+            return identifiers;
+        }
     }
 }

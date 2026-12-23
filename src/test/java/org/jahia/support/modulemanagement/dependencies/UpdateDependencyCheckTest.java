@@ -13,17 +13,29 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.jar.Manifest;
 
 import static org.jahia.support.modulemanagement.dependencies.UpdatePreflightTest.module;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 public class UpdateDependencyCheckTest {
 
     private static final String STORE = "https://store.example/modules/";
+
+    // a slow read: blocks until the thread is interrupted, or for 10 s
+    private static void awaitInterrupt() {
+        try {
+            new CountDownLatch(1).await(10, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
 
     private static Set<String> keys(String... keys) {
         return new LinkedHashSet<>(Arrays.asList(keys));
@@ -177,11 +189,7 @@ public class UpdateDependencyCheckTest {
     @Test
     public void appliesUncheckedAnUpdateWhoseManifestIsNotReadBeforeTheDeadline() throws IOException {
         UpdateDependencyCheck check = new UpdateDependencyCheck(url -> {
-            try {
-                Thread.sleep(10_000);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
+            awaitInterrupt();
             return module("permalink-generator", "2.0.3", "seo");
         }, Duration.ofMillis(200));
 
@@ -234,25 +242,18 @@ public class UpdateDependencyCheckTest {
         UpdateDependencyCheck check = new UpdateDependencyCheck(url -> {
             throw new NullPointerException("a bug of the check");
         });
-        try {
-            check.check(keys("permalink-generator/2.0.3"),
-                    urls("permalink-generator/2.0.3", STORE + "permalink-generator-2.0.3.jar"), active());
-            fail("a bug of the check must not let the update through unchecked");
-        } catch (IllegalStateException expected) {
-            assertTrue(expected.getCause() instanceof NullPointerException);
-        } catch (IOException e) {
-            fail("expected an IllegalStateException, got " + e);
-        }
+        Set<String> updates = keys("permalink-generator/2.0.3");
+        Map<String, String> downloadUrls = urls("permalink-generator/2.0.3", STORE + "permalink-generator-2.0.3.jar");
+        Map<String, ModuleDependencies> active = active();
+        IllegalStateException expected = assertThrows("a bug of the check must not let the update through unchecked",
+                IllegalStateException.class, () -> check.check(updates, downloadUrls, active));
+        assertTrue(expected.getCause() instanceof NullPointerException);
     }
 
     @Test
     public void stopsWhenTheThreadIsInterrupted() {
         UpdateDependencyCheck check = new UpdateDependencyCheck(url -> {
-            try {
-                Thread.sleep(10_000);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
+            awaitInterrupt();
             return module("permalink-generator", "2.0.3", "default");
         });
         Thread.currentThread().interrupt();
