@@ -314,7 +314,7 @@ public class StoreIndexUrlValidatorTest {
                 StoreIndexUrlValidator.validateSyntax(url);
                 fail("expected the syntax pass to reject " + url);
             } catch (StoreIndexUrlRejectedException expected) {
-                assertTrue(expected.getMessage().length() > 0);
+                assertFalse(expected.getMessage().isEmpty());
             }
         }
     }

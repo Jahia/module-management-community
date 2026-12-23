@@ -64,6 +64,8 @@
         <cellar.version>4.1.3-jahia13</cellar.version>
         <yarn.arguments>build:production</yarn.arguments>
         <export-package>org.jahia.support.modulemanagement.services</export-package>
+        <sonar.host.url>https://sonarqube.jahia.com</sonar.host.url>
+        <sonar.projectKey>org.jahia.support.modules:module-management-community</sonar.projectKey>
     </properties>
 
     <scm>

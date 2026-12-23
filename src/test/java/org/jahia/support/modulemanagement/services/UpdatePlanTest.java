@@ -19,8 +19,8 @@ import static org.jahia.support.modulemanagement.services.ModuleManagementCommun
 import static org.jahia.support.modulemanagement.services.ModuleManagementCommunityServiceImpl.planUpdates;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 
 public class UpdatePlanTest {
 
@@ -87,24 +87,24 @@ public class UpdatePlanTest {
     }
 
     @Test
-    public void stopsWhenTheListOfAvailableUpdatesWasCleared() throws IOException {
-        try {
-            planUpdates(Collections.singleton(FONT_AWESOME), null, check(), active());
-            fail("no script must be built from a cleared list");
-        } catch (DataFetchingException expected) {
-            assertTrue(expected.getMessage(), expected.getMessage().contains("cleared"));
-        }
+    public void stopsWhenTheListOfAvailableUpdatesWasCleared() {
+        Set<String> updates = Collections.singleton(FONT_AWESOME);
+        UpdateDependencyCheck check = check();
+        Map<String, ModuleDependencies> active = active();
+        DataFetchingException expected = assertThrows("no script must be built from a cleared list", DataFetchingException.class,
+                () -> planUpdates(updates, null, check, active));
+        assertTrue(expected.getMessage(), expected.getMessage().contains("cleared"));
     }
 
     @Test
-    public void stopsWhenAnUpdateLeftTheListOfAvailableUpdates() throws IOException {
+    public void stopsWhenAnUpdateLeftTheListOfAvailableUpdates() {
         Map<String, String> urls = downloadUrls();
         urls.remove(PERMALINK);
-        try {
-            planUpdates(new LinkedHashSet<>(Arrays.asList(PERMALINK, FONT_AWESOME)), urls, check(), active());
-            fail("no script must be built with an update that has no URL");
-        } catch (DataFetchingException expected) {
-            assertTrue(expected.getMessage(), expected.getMessage().contains(PERMALINK));
-        }
+        Set<String> updates = new LinkedHashSet<>(Arrays.asList(PERMALINK, FONT_AWESOME));
+        UpdateDependencyCheck check = check();
+        Map<String, ModuleDependencies> active = active();
+        DataFetchingException expected = assertThrows("no script must be built with an update that has no URL",
+                DataFetchingException.class, () -> planUpdates(updates, urls, check, active));
+        assertTrue(expected.getMessage(), expected.getMessage().contains(PERMALINK));
     }
 }

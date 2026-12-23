@@ -9,6 +9,7 @@ import java.util.function.Predicate;
 import static org.jahia.support.modulemanagement.SuperAdministratorsTest.user;
 import static org.jahia.support.modulemanagement.graphql.ModuleManagementMutationResult.checkForceUpdateAll;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.fail;
 
 /**
@@ -39,23 +40,16 @@ public class ForceUpdateAllTest {
 
     @Test
     public void anotherUserCannotForceTheUpdate() {
-        try {
-            checkForceUpdateAll(true, user("site-admin", false), ADMINISTRATORS_GROUP);
-            fail("a user who is not a super administrator forced the update");
-        } catch (DataFetchingException refusal) {
-            assertEquals("Only a super administrator (root, or a member of the server group administrators) " +
-                    "can force the update of more modules than the limit", refusal.getMessage());
-        }
+        JahiaUser siteAdmin = user("site-admin", false);
+        DataFetchingException refusal = assertThrows(DataFetchingException.class,
+                () -> checkForceUpdateAll(true, siteAdmin, ADMINISTRATORS_GROUP));
+        assertEquals("Only a super administrator (root, or a member of the server group administrators) " +
+                "can force the update of more modules than the limit", refusal.getMessage());
     }
 
     @Test
     public void noUserCannotForceTheUpdate() {
-        try {
-            checkForceUpdateAll(true, null, name -> true);
-            fail("an update with no user was forced");
-        } catch (DataFetchingException expected) {
-            // refused
-        }
+        assertThrows(DataFetchingException.class, () -> checkForceUpdateAll(true, null, name -> true));
     }
 
     @Test

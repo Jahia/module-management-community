@@ -21,8 +21,8 @@ import java.util.jar.Manifest;
 import static org.jahia.services.modulemanager.Constants.OSGI_CAPABILITY_MODULE_DEPENDENCIES;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 
 public class ModuleDependenciesTest {
 
@@ -137,16 +137,14 @@ public class ModuleDependenciesTest {
     @Test
     public void refusesATypedAttributeThatIsNoNumber() throws IOException {
         // NumberFormatException is an IllegalArgumentException: the update then goes in unchecked
-        try {
-            ModuleDependencies.fromManifest(manifest("Manifest-Version: 1.0\n"
-                    + "Bundle-SymbolicName: x\n"
-                    + "Bundle-Version: 1.0.0\n"
-                    + "Provide-Capability: com.jahia.modules.dependencies;moduleIdentifier=x;build:Long=abc,com.jahia.server.version;version:Version=\"8.2\"\n"
-                    + "\n"));
-            fail("a typed attribute that is no number must make the manifest unreadable");
-        } catch (IllegalArgumentException expected) {
-            assertTrue(expected.getMessage(), expected.getMessage().startsWith("Cannot read the module dependencies of x 1.0.0"));
-        }
+        Manifest manifest = manifest("Manifest-Version: 1.0\n"
+                + "Bundle-SymbolicName: x\n"
+                + "Bundle-Version: 1.0.0\n"
+                + "Provide-Capability: com.jahia.modules.dependencies;moduleIdentifier=x;build:Long=abc,com.jahia.server.version;version:Version=\"8.2\"\n"
+                + "\n");
+        IllegalArgumentException expected = assertThrows("a typed attribute that is no number must make the manifest unreadable",
+                IllegalArgumentException.class, () -> ModuleDependencies.fromManifest(manifest));
+        assertTrue(expected.getMessage(), expected.getMessage().startsWith("Cannot read the module dependencies of x 1.0.0"));
     }
 
     @SuppressWarnings("unchecked")
@@ -224,11 +222,9 @@ public class ModuleDependenciesTest {
                 + "Bundle-SymbolicName: x\n"
                 + "Bundle-Version: 1.0.0\n"
                 + "\n"));
-        try {
-            dependencies.getCapabilities().get(0).put("moduleIdentifier", "y");
-            fail("a capability must not change");
-        } catch (UnsupportedOperationException expected) {
-            assertEquals("x", dependencies.getCapabilities().get(0).get("moduleIdentifier"));
-        }
+        Map<String, Object> capability = dependencies.getCapabilities().get(0);
+        assertThrows("a capability must not change", UnsupportedOperationException.class,
+                () -> capability.put("moduleIdentifier", "y"));
+        assertEquals("x", dependencies.getCapabilities().get(0).get("moduleIdentifier"));
     }
 }
