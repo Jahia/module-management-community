@@ -7,14 +7,16 @@ import styles from './DryRunResultDialog.scss';
 const SUBTITLE_ID = 'dryrun-result-dialog-subtitle';
 const LIMIT_WARNING_ID = 'dryrun-result-dialog-limit-warning';
 
+const drawTerminator = () => `YAML_${window.crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, '0')}`;
+
 const buildCurlCommand = yamlScript => {
     const host = window.location.origin;
     const body = yamlScript || '';
-    // A terminal may turn a carriage return into a line break or drop a control character: the terminator appears nowhere in the body
+    // The terminator is random, and the body as a terminal shows it does not hold it
     const visible = Array.from(body).filter(c => (c >= ' ' && c !== '\u007f') || c === '\n' || c === '\t').join('');
-    let terminator = 'YAML';
-    for (let i = 1; visible.includes(terminator); i++) {
-        terminator = `YAML_${i}`;
+    let terminator = drawTerminator();
+    while (visible.includes(terminator)) {
+        terminator = drawTerminator();
     }
 
     const lastLineEnd = body === '' || body.endsWith('\n') ? '' : '\n';

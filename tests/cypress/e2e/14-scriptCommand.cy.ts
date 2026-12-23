@@ -6,6 +6,12 @@ describe('cURL command of a provisioning script', () => {
     const adminPath = '/jahia/administration/module-management-community';
     const root = '#module-management-community-root';
 
+    // The two numbers that the page draws for the terminator: the scripts hold the first word, so the page takes the second
+    const DRAWS = [0xaaaaaaaa, 0xbbbbbbbb];
+    const TAKEN = 'YAML_aaaaaaaa';
+    const FREE = 'YAML_bbbbbbbb';
+    let draws: number[] = [];
+
     // A script with notes that name file formats, one per line
     const SCRIPT = [
         '- installOrUpgradeBundle:',
@@ -13,7 +19,7 @@ describe('cURL command of a provisioning script', () => {
         '    autoStart: true',
         '# Formats of the exported reports:',
         'YAML',
-        'YAML_1',
+        TAKEN,
         'JSON',
         ''
     ].join('\n');
@@ -29,7 +35,7 @@ describe('cURL command of a provisioning script', () => {
         '- installOrUpgradeBundle:',
         '  - url: \'mvn:org.jahia.modules/sample-module/1.0.0\'',
         '# Format of the exported reports:',
-        'YA\u0007ML',
+        TAKEN.replace('YA', 'YA\u0007'),
         ''
     ].join('\n');
 
@@ -45,6 +51,7 @@ describe('cURL command of a provisioning script', () => {
                 req.alias = 'GenerateScript';
                 req.continue(res => {
                     const result = Array.isArray(res.body) ? res.body[index] : res.body;
+                    draws = [...DRAWS];
                     if (result?.data) {
                         result.data.admin.modulesManagement.generateProvisioningScript = script;
                     }
@@ -53,9 +60,22 @@ describe('cURL command of a provisioning script', () => {
         });
     };
 
+    /** Once the script is answered, the page draws the numbers of DRAWS; any other random value stays random */
+    const drawKnownNumbers = (win: Cypress.AUTWindow) => {
+        const getRandomValues = win.crypto.getRandomValues.bind(win.crypto);
+        cy.stub(win.crypto, 'getRandomValues').callsFake(array => {
+            if (draws.length > 0 && array.length === 1 && array.BYTES_PER_ELEMENT === 4) {
+                array[0] = draws.shift();
+                return array;
+            }
+
+            return getRandomValues(array);
+        });
+    };
+
     const openCurlView = () => {
         cy.login();
-        cy.visit(adminPath);
+        cy.visit(adminPath, {onBeforeLoad: drawKnownNumbers});
         cy.get(root, {timeout: 10000}).should('be.visible');
         cy.get('[data-testid="more-actions-btn"]').click();
         cy.contains('Generate provisioning script').click();
@@ -74,6 +94,7 @@ describe('cURL command of a provisioning script', () => {
         const opener = lines.findIndex(line => /<<'[^']+'$/.test(line));
         expect(opener, 'line that opens the heredoc').to.be.greaterThan(-1);
         const terminator = /<<'([^']+)'$/.exec(lines[opener])[1];
+        expect(terminator, 'terminator').to.equal(FREE);
         const body = lines.slice(opener + 1);
         expect(body.map(shown).indexOf(terminator), 'first line shown as the terminator').to.equal(body.length - 1);
         return body.slice(0, -1);
