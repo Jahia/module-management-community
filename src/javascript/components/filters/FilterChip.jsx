@@ -3,7 +3,7 @@ import * as PropTypes from 'prop-types';
 import {Button, ButtonGroup, ChevronDown, Checkbox, Close, Menu} from '@jahia/moonstone';
 import {useTranslation} from 'react-i18next';
 import {useEscapeKey} from '../../hooks/useEscapeKey';
-import styles from './Filters.scss';
+import styles from './Filters.module.scss';
 
 /**
  * One filter of the filter row, as Site history draws it: a dashed chip while the filter is empty,

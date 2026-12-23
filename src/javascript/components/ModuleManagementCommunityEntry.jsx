@@ -2,8 +2,9 @@ import React, {Suspense} from 'react';
 import {useTranslation} from 'react-i18next';
 import ModuleManagementCommunityApp from './ModuleManagementCommunityApp';
 import {StatusAnnouncer} from './StatusAnnouncer';
+import {NotificationProvider} from './notifications/NotificationProvider';
 import {useModuleLang} from '../hooks/useModuleLang';
-import styles from './ModuleManagementCommunityEntry.scss';
+import styles from './ModuleManagementCommunityEntry.module.scss';
 
 export const ModuleManagementCommunityEntry = () => {
     const {t} = useTranslation('module-management-community', {useSuspense: false});
@@ -16,9 +17,11 @@ export const ModuleManagementCommunityEntry = () => {
         }
         >
             <div className={styles.root} id="module-management-community-root" lang={lang}>
-                <StatusAnnouncer>
-                    <ModuleManagementCommunityApp/>
-                </StatusAnnouncer>
+                <NotificationProvider>
+                    <StatusAnnouncer>
+                        <ModuleManagementCommunityApp/>
+                    </StatusAnnouncer>
+                </NotificationProvider>
             </div>
         </Suspense>
     );

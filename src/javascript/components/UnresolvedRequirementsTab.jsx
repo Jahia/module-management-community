@@ -2,7 +2,7 @@ import React, {useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Chip, Typography, Warning} from '@jahia/moonstone';
 import * as PropTypes from 'prop-types';
-import styles from './BundleDetails.scss';
+import styles from './BundleDetails.module.scss';
 
 const NAMESPACE_SHORT = {
     'osgi.wiring.package': 'label.bundle.unresolvedReqs.ns.package',

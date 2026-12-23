@@ -7,7 +7,7 @@ import {BUNDLE_TYPES} from '../../utils/moduleFilters';
 import {UPDATE_JUMPS} from '../../utils/updateJump';
 import {stateLabel, typeLabel} from '../../utils/moduleStates';
 import {supportLabel} from '../../utils/supportStatus';
-import styles from './Filters.scss';
+import styles from './Filters.module.scss';
 
 const toggleValue = (values, value) => (values.includes(value) ? values.filter(v => v !== value) : [...values, value]);
 

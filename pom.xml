@@ -49,7 +49,7 @@
     <parent>
         <artifactId>jahia-modules</artifactId>
         <groupId>org.jahia.modules</groupId>
-        <version>8.2.0.0</version>
+        <version>8.2.2.0</version>
     </parent>
     <groupId>org.jahia.support.modules</groupId>
     <artifactId>module-management-community</artifactId>
@@ -60,9 +60,9 @@
 
     <properties>
         <jahia.plugin.version>6.12</jahia.plugin.version>
-        <jahia-depends>graphql-dxm-provider,jcontent=3.7.0</jahia-depends>
+        <jahia-depends>app-shell=4.1,graphql-dxm-provider,jcontent=3.7.0</jahia-depends>
         <cellar.version>4.1.3-jahia13</cellar.version>
-        <yarn.arguments>build:production</yarn.arguments>
+        <yarn.arguments>build</yarn.arguments>
         <export-package>org.jahia.support.modulemanagement.services</export-package>
         <sonar.host.url>https://sonarqube.jahia.com</sonar.host.url>
         <sonar.projectKey>org.jahia.support.modules:module-management-community</sonar.projectKey>
@@ -182,6 +182,14 @@
             <groupId>org.apache.karaf.shell</groupId>
             <artifactId>org.apache.karaf.shell.console</artifactId>
             <version>${karaf.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <!-- Declared before karaf.features.core, which embeds an older jackson-core: on the test classpath the
+             jackson-core of jackson-databind (2.21 with the jahia-modules 8.2.2.0 parent) must come first -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-core</artifactId>
+            <version>${jackson-databind.osgi.version}</version>
             <scope>provided</scope>
         </dependency>
         <dependency>

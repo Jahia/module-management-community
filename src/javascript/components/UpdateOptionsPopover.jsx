@@ -2,7 +2,7 @@ import React, {useCallback, useId} from 'react';
 import * as PropTypes from 'prop-types';
 import {Banner, Button, Modal, ModalBody, ModalFooter, ModalHeader, Separator, Switch, Typography} from '@jahia/moonstone';
 import {useTranslation} from 'react-i18next';
-import styles from './UpdateOptionsPopover.scss';
+import styles from './UpdateOptionsPopover.module.scss';
 
 const DEFAULTS = {
     dryRun: true,

@@ -3,7 +3,7 @@ import * as PropTypes from 'prop-types';
 import {useTranslation} from 'react-i18next';
 import {Button, Typography} from '@jahia/moonstone';
 import {UPDATE_JUMPS} from '../utils/updateJump';
-import styles from './ModuleManagementCommunityApp.scss';
+import styles from './ModuleManagementCommunityApp.module.scss';
 
 /**
  * One line above the filters: how many installed modules have an update, and how many of each kind. A kind of

@@ -2,7 +2,7 @@ import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {useMutation} from '@apollo/client';
 import gql from 'graphql-tag';
 import {useTranslation} from 'react-i18next';
-import {useNotifications} from '@jahia/react-material';
+import {useNotifications} from './notifications/NotificationProvider';
 import {
     Button,
     Cancel,
@@ -22,8 +22,8 @@ import * as PropTypes from 'prop-types';
 import {ActionMenuItem} from './menu/MenuItems';
 import {AccessibleMenu} from './menu/AccessibleMenu';
 import BundleDetailsDialog from './BundleDetailsDialog';
-import styles from './ModuleManagementCommunityApp.scss';
-import menuStyles from './menu/menus.scss';
+import styles from './ModuleManagementCommunityApp.module.scss';
+import menuStyles from './menu/menus.module.scss';
 import {useMenuButton, useReturnFocus} from '../hooks/useMenuButton';
 import {useAnnounce} from './StatusAnnouncer';
 import {TABLE_HEADING_ID} from './ids';

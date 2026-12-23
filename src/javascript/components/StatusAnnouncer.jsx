@@ -1,6 +1,6 @@
 import React, {createContext, useCallback, useContext, useEffect, useRef, useState} from 'react';
 import * as PropTypes from 'prop-types';
-import styles from './ModuleManagementCommunityApp.scss';
+import styles from './ModuleManagementCommunityApp.module.scss';
 
 const AnnounceContext = createContext(() => {});
 

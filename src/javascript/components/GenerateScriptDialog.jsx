@@ -16,7 +16,7 @@ import {useMutation} from '@apollo/client';
 import gql from 'graphql-tag';
 import {useTranslation} from 'react-i18next';
 import {DryRunResultDialog} from './DryRunResultDialog';
-import styles from './GenerateScriptDialog.scss';
+import styles from './GenerateScriptDialog.module.scss';
 import {focusFooterAction, focusLater} from './dialogFocus';
 import {useCountAnnouncement} from '../hooks/useCountAnnouncement';
 

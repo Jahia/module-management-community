@@ -2,7 +2,7 @@ import React, {useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {Button, ChevronDown, ChevronRight, Chip, Separator, Typography, Warning} from '@jahia/moonstone';
 import * as PropTypes from 'prop-types';
-import styles from './BundleDetails.scss';
+import styles from './BundleDetails.module.scss';
 
 // A11y B-018: use definition list for name/value pairs
 const InfoRow = ({label, value}) => (

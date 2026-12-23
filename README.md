@@ -19,9 +19,8 @@ Jahia modules.
 
 ### Frontend
 - React 18
-- Webpack 5 with Module Federation
+- Vite with @jahia/vite-federation-plugin (Module Federation, app-shell 4.1)
 - Apollo Client 3
-- Material-UI
 - @jahia/moonstone (Jahia design system)
 - Mermaid (dependency visualization)
 - react-i18next (internationalization)
@@ -33,7 +32,7 @@ Jahia modules.
 
 - Java 11
 - Node.js v24.14.0
-- Yarn v1.22.22
+- Yarn 4 (`.yarn/releases`, through `yarnPath`)
 - Maven 3.6+
 
 ### Requirements on the Jahia server

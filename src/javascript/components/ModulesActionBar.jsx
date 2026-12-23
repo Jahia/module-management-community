@@ -7,8 +7,8 @@ import {ActionMenuItem, CheckMenuItem} from './menu/MenuItems';
 import {AccessibleMenu, MenuGroup} from './menu/AccessibleMenu';
 import {isNonDefault, UpdateOptionsPopover} from './UpdateOptionsPopover';
 import {ForceUpdateAllDialog} from './ForceUpdateAllDialog';
-import styles from './ModuleManagementCommunityApp.scss';
-import menuStyles from './menu/menus.scss';
+import styles from './ModuleManagementCommunityApp.module.scss';
+import menuStyles from './menu/menus.module.scss';
 import {useMenuButton, useReturnFocus} from '../hooks/useMenuButton';
 
 const CLUSTER_OPERATIONS = [

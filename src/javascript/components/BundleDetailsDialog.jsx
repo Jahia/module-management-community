@@ -5,8 +5,8 @@ import {useTranslation} from 'react-i18next';
 import {Button, Close, Loader, Modal, ModalBody, Typography} from '@jahia/moonstone';
 import * as PropTypes from 'prop-types';
 import BundleDetails, {BUNDLE_DETAILS_CLOSE_ID, BUNDLE_DETAILS_TITLE_ID} from './BundleDetails';
-import detailsStyles from './BundleDetails.scss';
-import styles from './ModuleManagementCommunityApp.scss';
+import detailsStyles from './BundleDetails.module.scss';
+import styles from './ModuleManagementCommunityApp.module.scss';
 
 const BUNDLE_DETAILS_QUERY = gql`query BundleDetails($module: String!, $version: String!) {
     admin {

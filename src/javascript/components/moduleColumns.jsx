@@ -9,7 +9,7 @@ import {NO_STATUS, supportLabel} from '../utils/supportStatus';
 import ClusterDeploymentStatus from './ClusterDeploymentStatus';
 import RowActions from './RowActions';
 import StatusDot from './StatusDot';
-import styles from './ModuleManagementCommunityApp.scss';
+import styles from './ModuleManagementCommunityApp.module.scss';
 
 const moduleShape = PropTypes.shape({
     name: PropTypes.string.isRequired,

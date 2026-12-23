@@ -1,0 +1,15 @@
+diff --git a/lib/require-from-eslint.js b/lib/require-from-eslint.js
+index 3834689f54bde4ab020c2db0e51975a8da9bdfc0..ab7ce9702d0dce59adebd9eb1e8828f015dde8fd 100644
+--- a/lib/require-from-eslint.js
++++ b/lib/require-from-eslint.js
+@@ -4,6 +4,10 @@ const resolve = require("resolve");
+ const eslintBase = require.resolve("eslint");
+ 
+ module.exports = function requireFromESLint(id) {
++  // eslint-scope 7 (ESLint 8) is ESM: load the eslint-scope 5 of babel-eslint instead
++  if (id === "eslint-scope" || id.startsWith("eslint-scope/")) {
++    return require(id);
++  }
+   const path = resolve.sync(id, { basedir: eslintBase });
+   return require(path);
+ };
