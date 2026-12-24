@@ -216,7 +216,10 @@ describe('Module Management Community — features & accessibility', () => {
     // ===========================================================================
 
     describe('GraphQL mutations (side-effect-free)', () => {
-        it('updateModules dry-run returns a result with a yamlScript field and no errors', () => {
+        // The dry run reads the manifest of each update from store.jahia.com before it answers. In the
+        // Docker harness that read took 6 s once and 13 s another time (a name resolution that failed, after
+        // which the update is reported as unchecked), and cy.apollo() waits the 4 s default for the answer.
+        it('updateModules dry-run returns a result with a yamlScript field and no errors', {defaultCommandTimeout: 30000}, () => {
             cy.apollo({
                 mutationFile: 'graphql/mutation/updateModulesDryRun.graphql',
                 variables: {jahiaOnly: true, dryRun: true}
