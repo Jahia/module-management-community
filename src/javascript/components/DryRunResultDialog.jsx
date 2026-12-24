@@ -2,7 +2,7 @@ import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import * as PropTypes from 'prop-types';
 import {Banner, Button, ButtonToggle, Chip, Modal, ModalBody, ModalFooter, ModalHeader, Typography} from '@jahia/moonstone';
 import {useTranslation} from 'react-i18next';
-import styles from './DryRunResultDialog.scss';
+import styles from './DryRunResultDialog.module.scss';
 
 const SUBTITLE_ID = 'dryrun-result-dialog-subtitle';
 const LIMIT_WARNING_ID = 'dryrun-result-dialog-limit-warning';

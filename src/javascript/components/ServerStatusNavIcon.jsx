@@ -6,7 +6,7 @@ import {useTranslation} from 'react-i18next';
 import {Cancel, Check, Server, Warning} from '@jahia/moonstone';
 import * as PropTypes from 'prop-types';
 import {useModulePreferences} from '../hooks/useModulePreferences';
-import styles from './ServerStatusNavIcon.scss';
+import styles from './ServerStatusNavIcon.module.scss';
 
 // The same healthCheck field and severity as the server status screen, so a refresh there updates the icon.
 const SERVER_HEALTH_QUERY = gql`

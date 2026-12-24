@@ -22,7 +22,7 @@ import {
 import * as PropTypes from 'prop-types';
 import dayjs from 'dayjs';
 import {useModulePreferences} from '../hooks/useModulePreferences';
-import styles from './ServerStatusApp.scss';
+import styles from './ServerStatusApp.module.scss';
 
 const SERVER_STATUS_QUERY = gql`
     query GetServerStatus($severity: GqlProbeSeverity) {

@@ -19,9 +19,8 @@ Jahia modules.
 
 ### Frontend
 - React 18
-- Webpack 5 with Module Federation
+- Vite with @jahia/vite-federation-plugin (Module Federation, app-shell 4.1)
 - Apollo Client 3
-- Material-UI
 - @jahia/moonstone (Jahia design system)
 - Mermaid (dependency visualization)
 - react-i18next (internationalization)
@@ -33,12 +32,13 @@ Jahia modules.
 
 - Java 11
 - Node.js v24.14.0
-- Yarn v1.22.22
+- Yarn 4 (`.yarn/releases`, through `yarnPath`)
 - Maven 3.6+
 
 ### Requirements on the Jahia server
 
-- Jahia 8.2.1.0 or later, which jcontent 3.7.0 needs.
+- Jahia 8.2.3.11 or later.
+- app-shell 4.1 or later. The UI is a Vite build that registers in app-shell 4.1, and the module declares `app-shell=4.1` in `jahia-depends`.
 - jcontent 3.7.0 or later. The UI uses Moonstone 2.20 components, such as `DataTable`, and the administration loads the Moonstone that jcontent ships: jcontent 3.7.0 is the first release with Moonstone 2.20. The module declares `jcontent=3.7.0` in `jahia-depends`, so Jahia does not start it on an older jcontent. Some Jahia 8.2 images ship an older jcontent: install a newer one first.
 
 ## How to deploy

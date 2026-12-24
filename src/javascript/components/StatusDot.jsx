@@ -1,7 +1,7 @@
 import React from 'react';
 import {Typography} from '@jahia/moonstone';
 import * as PropTypes from 'prop-types';
-import styles from './StatusDot.scss';
+import styles from './StatusDot.module.scss';
 
 /** A colored dot before a status label, lighter than a Chip for a value that repeats on every row. */
 export const StatusDot = ({tone, variant = 'body', children, ...props}) => (

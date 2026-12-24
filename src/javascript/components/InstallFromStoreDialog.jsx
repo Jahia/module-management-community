@@ -16,7 +16,7 @@ import {
 import {useLazyQuery, useMutation} from '@apollo/client';
 import gql from 'graphql-tag';
 import {useTranslation} from 'react-i18next';
-import styles from './InstallFromStoreDialog.scss';
+import styles from './InstallFromStoreDialog.module.scss';
 import {focusFooterAction, focusLater} from './dialogFocus';
 import {useCountAnnouncement} from '../hooks/useCountAnnouncement';
 

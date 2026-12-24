@@ -3,7 +3,7 @@ import {useTranslation} from 'react-i18next';
 import * as PropTypes from 'prop-types';
 import {stateLabel, stateTone} from '../utils/moduleStates';
 import StatusDot from './StatusDot';
-import styles from './ModuleManagementCommunityApp.scss';
+import styles from './ModuleManagementCommunityApp.module.scss';
 
 /** One line for each cluster node: the state of the bundle on that node, then the name of the node. */
 const ClusterDeploymentStatus = ({clusterDeployment, bundleKey}) => {

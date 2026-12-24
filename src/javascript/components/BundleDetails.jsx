@@ -24,8 +24,8 @@ import {
 } from '@jahia/moonstone';
 import * as PropTypes from 'prop-types';
 import {stateLabel, stateTone, typeLabel} from '../utils/moduleStates';
-import styles from './BundleDetails.scss';
-import menuStyles from './menu/menus.scss';
+import styles from './BundleDetails.module.scss';
+import menuStyles from './menu/menus.module.scss';
 import {focusLater} from './dialogFocus';
 import Mermaid from './Mermaid';
 import BundleInfo from './BundleInfo';

@@ -1,7 +1,7 @@
 import React, {useId} from 'react';
 import * as PropTypes from 'prop-types';
 import {CheckboxChecked, CheckboxUnchecked, MenuItem} from '@jahia/moonstone';
-import styles from './menus.scss';
+import styles from './menus.module.scss';
 
 // The moonstone MenuItem renders a plain list item, so these items carry the menu role and answer Enter and Space.
 // They act on keydown, where preventDefault stops Space from scrolling the page.

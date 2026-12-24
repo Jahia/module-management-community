@@ -18,7 +18,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # The action calls the Yarn 1 of the runner. Corepack replaces it with the Yarn that each
+      # package.json names: Yarn 4 for the module, Yarn 1 for tests/.
+      - run: corepack enable
       - uses: jahia/jahia-modules-action/static-analysis@v2
+        env:
+          # Without it, Yarn 1 in tests/ hands over to the Yarn 4 of yarnPath in the root .yarnrc.yml.
+          YARN_IGNORE_PATH: 1
         with:
           auditci_level: critical
 

@@ -14,7 +14,7 @@ import {
     Warning
 } from '@jahia/moonstone';
 import {useTranslation} from 'react-i18next';
-import styles from './UploadModuleDialog.scss';
+import styles from './UploadModuleDialog.module.scss';
 import PropTypes from 'prop-types';
 import {focusFooterAction, focusLater} from './dialogFocus';
 

@@ -1,0 +1,32 @@
+/* The notice of NotificationProvider, placed and colored as the Snackbar of @jahia/react-material */
+.notification {
+    position: fixed;
+    bottom: 24px;
+    left: 24px;
+    z-index: 1400;
+
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    min-width: 288px;
+    max-width: 568px;
+    padding: 6px 8px 6px 24px;
+
+    color: #fff;
+
+    border-radius: 4px;
+
+    background-color: #323232;
+    box-shadow: 0 3px 5px -1px rgba(0, 0, 0, 0.2), 0 6px 10px 0 rgba(0, 0, 0, 0.14), 0 1px 18px 0 rgba(0, 0, 0, 0.12);
+}
+
+.message {
+    flex: 1;
+    padding: 8px 0;
+
+    color: inherit;
+}
+
+.closed {
+    display: contents;
+}
