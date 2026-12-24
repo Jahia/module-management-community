@@ -290,7 +290,11 @@ describe('Module Management Community — updates toolbar', () => {
         cy.get('[data-testid="modules-count-status"]').should('exist');
     });
 
-    it('a Refresh clicked while the page still loads checks the store all the same', () => {
+    // The intercept below holds the answer of the page load until 1 s after the forced check has answered,
+    // and Cypress gives a response handler defaultCommandTimeout to finish. The forced check reads the index
+    // of store.jahia.com: 3 s in the Docker harness, and 14 s once, so the 4 s default ends the test before
+    // the handler does. 25 s covers the 20 s after which the handler stops waiting for the check.
+    it('a Refresh clicked while the page still loads checks the store all the same', {defaultCommandTimeout: 25000}, () => {
         let forcedCheckAnswered: () => void;
         const forcedCheckDone = new Cypress.Promise<void>(resolve => {
             forcedCheckAnswered = resolve;
