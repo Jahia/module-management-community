@@ -60,7 +60,7 @@
         "tar": "^7.5.24",
         "tar-fs": "^2.1.4",
         "tmp": "^0.2.6",
-        "ws": "^7.5.11",
+        "ws": "^7.5.14",
         "xmlbuilder2": "^4.0.0",
         "yaml": "^1.10.3",
         "babel-eslint@npm:^10.0.1": "patch:babel-eslint@npm%3A10.1.0#~/.yarn/patches/babel-eslint-npm-10.1.0-6a6d2b1533.patch"
