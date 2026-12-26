@@ -45,6 +45,14 @@ public @interface ModuleManagementCommunityConfig {
     String updateModulesInBackgroundCron() default "";
 
     @AttributeDefinition(
+            name = "Update Modules in Background for Security Only",
+            description = "When true, the background job installs only the modules with known security issues, each in the " +
+                    "lowest version that fixes them. It needs the module security-updates 1.3.0 or later, and installs " +
+                    "nothing without a recent security report."
+    )
+    boolean updateModulesInBackgroundSecurityOnly() default false;
+
+    @AttributeDefinition(
             name = "Store Module List URL",
             description = "URL of the Jahia store module catalogue JSON used to detect available updates " +
                     "for Jahia modules without requiring Maven metadata resolution. " +

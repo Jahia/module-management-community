@@ -4,6 +4,7 @@
  *  - The scheduler of Jahia holds one job with the cron expression of the setting, a new one for each change of the
  *    setting, and none when the setting is empty or invalid.
  *  - The job runs on its own, and installs nothing when it finds more updates than maxModulesToUpdate.
+ *  - With updateModulesInBackgroundSecurityOnly, the job installs nothing without the module security-updates.
  *  - A module that excludedModules names exactly gets no update.
  *
  * The other specs need the updates that the store offers on this server, so no run may install one: a cron expression
@@ -17,7 +18,7 @@ describe('Module Management Community — scheduled updates', () => {
     const everyMonday = '0 0 4 ? * MON';
     const everyTenSeconds = '0/10 * * * * ?';
 
-    type Job = {name: string, crons: string[], error: string | null};
+    type Job = {name: string, crons: string[], ended: string | null, error: string | null};
     type State = {availableUpdates: string[], installedModules: string[], maxModulesToUpdate: number};
 
     let originalLimit: number;
@@ -87,7 +88,11 @@ describe('Module Management Community — scheduled updates', () => {
     afterEach(() => {
         unschedule();
         cy.then(() => {
-            configure({maxModulesToUpdate: String(originalLimit), excludedModules: defaultExcludedModules});
+            configure({
+                maxModulesToUpdate: String(originalLimit),
+                excludedModules: defaultExcludedModules,
+                updateModulesInBackgroundSecurityOnly: 'false'
+            });
             waitForState(`the limit ${originalLimit}`, state => state.maxModulesToUpdate === originalLimit);
         });
     });
@@ -133,6 +138,27 @@ describe('Module Management Community — scheduled updates', () => {
             waitForState('an answer', () => true).then(state => {
                 expect(state.installedModules, 'installed modules').to.have.members(initial.installedModules);
                 expect(state.availableUpdates, 'available updates').to.have.members(initial.availableUpdates);
+            });
+        });
+    });
+
+    it('installs nothing for the security updates alone without the module security-updates, and does not fall back to every update', () => {
+        readState().then(initial => {
+            const updateCount = initial.availableUpdates.length;
+            expect(initial.installedModules.filter(module => module.startsWith('security-updates/')), 'security-updates').to.be.empty;
+            expect(updateCount, 'updates that the store offers on this server').to.be.greaterThan(1);
+            // A fall back to every update would be above the limit: the job would fail, and install nothing here either
+            const limit = updateCount - 1;
+            configure({maxModulesToUpdate: String(limit), updateModulesInBackgroundSecurityOnly: 'true'});
+            waitForState(`the limit ${limit}`, state => state.maxModulesToUpdate === limit);
+
+            schedule(everyTenSeconds);
+            waitForJobs('a job that ran', jobs => Boolean(jobs[0]?.ended)).then(jobs => {
+                expect(jobs[0].error, 'error of the job').to.equal(null);
+            });
+            unschedule();
+            waitForState('an answer', () => true).then(state => {
+                expect(state.installedModules, 'installed modules').to.have.members(initial.installedModules);
             });
         });
     });

@@ -144,6 +144,25 @@ Each run reads the store index again, then updates the modules as `updateModules
 - It installs nothing when the store does not answer, nor in maintenance or read-only mode.
 - It leaves out an update when a dependency would be unmet, with the reason in the log.
 
+### Security updates only
+
+To install only the updates that fix known security issues, also set:
+
+```properties
+updateModulesInBackgroundSecurityOnly = true
+```
+
+The list of these issues comes from the module [security-updates](https://github.com/Jahia/security-updates), 1.3.0 or later, which this module does not require otherwise. It covers the Jahia security advisories, and the versions that the owner of a module flagged as security fixes on the store.
+
+- The job installs the **lowest version that fixes** every known issue of a module, not the latest version.
+- It leaves a module as it is, with the reason in the log, when that version cannot be installed: the store does not offer it, it needs a later Jahia, a dependency would be unmet, `excludedModules` lists the module, or the module changed since the last check of `security-updates`. It tries no other version.
+- A version that fixes the known issues can have an issue of its own: the next run after the next check of `security-updates` installs the fix for that one.
+- It installs nothing at all, and never falls back to every update, when `security-updates` is missing, is stopped, or has no recent security report. The log gives the reason.
+- `maxModulesToUpdate` counts the security updates alone.
+- It applies only to the scheduled updates: `updateOnModuleStartup` still installs every update.
+
+> The Jahia Store does not publish its security feed yet. Until it does, the job installs nothing, unless `security-updates` reads a feed of your own.
+
 `refreshModuleUpdatesInBackgroundCron` is another schedule: it only reads the store index, every day at 2 AM by default, and installs nothing. `updateOnModuleStartup` installs the updates without the limit each time the module starts, and at each change of this file, a new schedule included.
 
 ## GraphQL API
