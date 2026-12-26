@@ -36,7 +36,7 @@ public final class SecurityFixes {
             throw new SecurityFixesUnavailableException("the module security-updates 1.3.0 or later is not running");
         }
         try {
-            return read(service);
+            return readReport(service);
         } catch (InvocationTargetException e) {
             throw new SecurityFixesUnavailableException("the module security-updates failed: " + e.getCause(), e.getCause());
         } catch (ReflectiveOperationException | LinkageError | ClassCastException e) {
@@ -46,7 +46,7 @@ public final class SecurityFixes {
         }
     }
 
-    private static List<SecurityFix> read(Object service) throws ReflectiveOperationException, SecurityFixesUnavailableException {
+    private static List<SecurityFix> readReport(Object service) throws ReflectiveOperationException, SecurityFixesUnavailableException {
         // The class of the service is not public: its method is called through the public interface
         Object report = Class.forName(SERVICE, false, service.getClass().getClassLoader()).getMethod("getReport").invoke(service);
         if (!Boolean.TRUE.equals(get(report, "isUsable"))) {

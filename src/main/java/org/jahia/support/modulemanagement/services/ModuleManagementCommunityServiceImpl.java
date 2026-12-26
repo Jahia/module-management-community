@@ -545,10 +545,13 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             if (!installed.equals(vs.parseVersion(fix.getInstalledVersion()))) {
                 throw new FixNotInstallableException("the version " + installed + " is active, and the security report describes " + fix.getInstalledVersion());
             }
-            // The advisory can write 4.2 for the 4.2.0 of the store
             StoreModuleEntry entry = storeEntry(active);
+            if (entry == null) {
+                throw new FixNotInstallableException("the store does not offer the module");
+            }
+            // The advisory can write 4.2 for the 4.2.0 of the store
             String offered = null;
-            for (String version : entry == null ? Collections.<String>emptyList() : entry.versions) {
+            for (String version : entry.versions) {
                 if (fixed.equals(vs.parseVersion(version))) {
                     offered = version;
                 }

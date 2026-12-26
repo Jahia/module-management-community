@@ -152,7 +152,7 @@ public class SecurityOnlyUpdateTest {
         bundles.add(module("org.jahia.modules", "jcontent", "3.3.0", Bundle.RESOLVED));
         bundles.add(module("org.example", "jcontent", "3.4.0", Bundle.ACTIVE));
 
-        assertSkipped(fix("jcontent", "3.4.0", "3.5.0"), "does not offer 3.5.0");
+        assertSkipped(fix("jcontent", "3.4.0", "3.5.0"), "does not offer the module");
     }
 
     @Test
