@@ -79,6 +79,8 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
@@ -114,6 +116,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     private static final String YAML_FORMAT = "yaml";
     private static final String MVN_PREFIX = "mvn:";
     private static final String YAML_EXTENSION = ".yaml";
+    private static final DateTimeFormatter SCRIPT_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss-SSS");
     // YAML provisioning script fragments
     private static final String YAML_INSTALL_OR_UPGRADE = "- installOrUpgradeBundle:\n";
     private static final String YAML_URL_PREFIX = "  - url: '";
@@ -274,6 +277,8 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     private BundleContext bundleContext;
     private Set<Pattern> excludeModules;
     private int maxModulesToUpdate;
+    /** False when the cron expression of the scheduled updates is empty; a test sets its own. */
+    boolean scheduledUpdatesEnabled;
 
     @Activate
     public void activate(ModuleManagementCommunityConfig config, BundleContext bundleContext) {
@@ -282,24 +287,16 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         this.jahiaVersion = new org.osgi.framework.Version(Jahia.VERSION);
         logger.info("ModuleManagementCommunityService activated — Jahia {} — store index URL: {}",
                 jahiaVersion, storeModuleListUrl);
+        // Read before the return of the read-only mode: a job can run once that mode ends, with no new activation
+        logger.info("Excluded modules: {}", config.excludedModules());
+        excludeModules = excludedModulePatterns(config.excludedModules());
+        maxModulesToUpdate = config.maxModulesToUpdate();
+        scheduledUpdatesEnabled = StringUtils.isNotBlank(config.updateModulesInBackgroundCron());
         SettingsBean settingsBean = SettingsBean.getInstance();
         if (settingsBean.isMaintenanceMode() || settingsBean.isReadOnlyMode() || settingsBean.isFullReadOnlyMode()) {
             logger.warn(SERVICE_IS_NOT_AVAILABLE_IN_READ_ONLY_MODE);
             return;
         }
-        if (StringUtils.isEmpty(config.excludedModules())) {
-            logger.info("No excluded modules configured for ModuleManagementCommunityService");
-            excludeModules = Collections.emptySet();
-        } else {
-            logger.info("Excluded modules: {}", config.excludedModules());
-            excludeModules = Arrays.stream(config.excludedModules().split(","))
-                    .map(String::trim)
-                    .filter(StringUtils::isNotEmpty)
-                    .map(excludedModule -> excludedModule + "\\..*")
-                    .map(Pattern::compile)
-                    .collect(Collectors.toSet());
-        }
-        maxModulesToUpdate = config.maxModulesToUpdate();
 
         // If ModuleManagementCommunityConfig.refreshModuleUpdatesInBackgroundCronis set we need to create the configuration file to start the service
         if (config.refreshModuleUpdatesInBackgroundCron() != null) {
@@ -342,6 +339,20 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                 logger.info("ModuleManagementCommunityService startup: store index refresh scheduled");
             }
         }
+    }
+
+    /**
+     * The patterns of the bundle keys, {@code symbolicName/version}, that no update touches: each entry excludes the
+     * module of that name, and the modules whose name starts with the entry and a dot.
+     *
+     * @param excludedModules the entries, separated by commas, or null
+     */
+    static Set<Pattern> excludedModulePatterns(@Nullable String excludedModules) {
+        return Arrays.stream(StringUtils.defaultString(excludedModules).split(","))
+                .map(String::trim)
+                .filter(StringUtils::isNotEmpty)
+                .map(excludedModule -> Pattern.compile(excludedModule + "([./].*)?"))
+                .collect(Collectors.toSet());
     }
 
     /**
@@ -402,7 +413,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                 // Save script in SettingsBean.var path /patches on disk for running upon startup
                 FileUtils.write(Path.of(settingsBean.getJahiaVarDiskPath(), "patches", "provisioning", getProvisioningFilenameWithDateAndExtension(CLUSTER_SYNCHRONIZED_YAML_SKIPPED, ".clusterSynchronized")).toFile(), yamlScript, StandardCharsets.UTF_8, false);
             } else {
-                FileUtils.write(Path.of(settingsBean.getJahiaVarDiskPath(), "patches", "provisioning", getProvisioningFilenameWithDateAndExtension("module-management-community" + YAML_EXTENSION, YAML_EXTENSION)).toFile(), yamlScript, StandardCharsets.UTF_8, false);
+                FileUtils.write(Path.of(settingsBean.getJahiaVarDiskPath(), "patches", "provisioning", updateScriptFilename(LocalDateTime.now())).toFile(), yamlScript, StandardCharsets.UTF_8, false);
                 updatesSnapshot.set(EMPTY_SNAPSHOT); // Clear the cache after execution
             }
         } else {
@@ -411,6 +422,25 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         }
 
         return new UpdateModulesResult(updates, yamlScript, skipped, plan.dependencies.getUnchecked(), limitWarning);
+    }
+
+    @Override
+    public UpdateModulesResult updateModulesOnSchedule() throws IOException {
+        // Jahia refuses to delete a job in read-only mode, so a job can outlive the setting that created it
+        String refusal = scheduledUpdatesEnabled ? refusalToCheck() : "updateModulesInBackgroundCron is empty";
+        if (refusal != null) {
+            logger.warn("Skipping the scheduled module updates: {}", refusal);
+            return new UpdateModulesResult(Collections.emptySet(), null);
+        }
+        // Nobody watches this update: it does not install from the index of an earlier read, nor from the bundled one
+        if (!refreshStoreIndex()) {
+            logger.warn("Skipping the scheduled module updates: the store did not answer");
+            return new UpdateModulesResult(Collections.emptySet(), null);
+        }
+        UpdateModulesResult result = updateModules(true, false, null, true, true, false, false);
+        logger.info("Scheduled module updates: {} update(s) sent to provisioning, {} skipped",
+                result.getModules().size(), result.getSkipped().size());
+        return result;
     }
 
     @Override
@@ -519,6 +549,14 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             }
         }
         return active;
+    }
+
+    /**
+     * The file of an update script, down to the millisecond: a scheduled update does not overwrite the script of an
+     * administrator that provisioning has not read yet.
+     */
+    static String updateScriptFilename(LocalDateTime time) {
+        return "module-management-community-" + time.format(SCRIPT_TIME_FORMAT) + YAML_EXTENSION;
     }
 
     @Nonnull
@@ -883,15 +921,16 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     }
 
     @Override
-    public void refreshStoreIndex() {
+    public boolean refreshStoreIndex() {
         if (reloadStoreIndex()) {
-            return;
+            return true;
         }
         // The result of the last check now comes from a store that did not answer, and ages as such
         UpdatesSnapshot snapshot = updatesSnapshot.get();
         if (snapshot.updates != null && !dropWhenTooOld(snapshot)) {
             updatesSnapshot.set(new UpdatesSnapshot(snapshot.updates, snapshot.checkedAt, snapshot.withMaven, true));
         }
+        return false;
     }
 
     /**

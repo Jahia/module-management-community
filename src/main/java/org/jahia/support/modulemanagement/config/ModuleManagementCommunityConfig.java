@@ -37,6 +37,14 @@ public @interface ModuleManagementCommunityConfig {
     String refreshModuleUpdatesInBackgroundCron() default "0 0 2 * * ?"; // Default to every day at 2 AM
 
     @AttributeDefinition(
+            name = "Update Modules in Background Cron Expression",
+            description = "Cron expression to schedule the background job that installs the available updates of the " +
+                    "Jahia modules, in the time zone of the server. Empty, the default, installs no update on a schedule. " +
+                    "The excluded modules are not updated, and a run that finds more updates than the limit installs none."
+    )
+    String updateModulesInBackgroundCron() default "";
+
+    @AttributeDefinition(
             name = "Store Module List URL",
             description = "URL of the Jahia store module catalogue JSON used to detect available updates " +
                     "for Jahia modules without requiring Maven metadata resolution. " +
