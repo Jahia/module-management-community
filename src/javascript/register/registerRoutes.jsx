@@ -1,4 +1,5 @@
 import {registry} from '@jahia/ui-extender';
+import {Module} from '@jahia/moonstone';
 import React from 'react';
 import ModuleManagementCommunityEntry from '~/components/ModuleManagementCommunityEntry';
 import ServerStatusApp from '~/components/ServerStatusApp';
@@ -11,6 +12,7 @@ export const registerRoutes = () => {
     registry.add('adminRoute', `${COMP_NAME}`, {
         targets: ['administration-server-systemComponents:33'],
         // The admin shell passes the label through t(), so a namespaced key makes it translatable.
+        icon: <Module/>,
         label: 'module-management-community:label.routes.modules',
         isSelectable: true,
         requiredPermission: 'adminTemplates',
