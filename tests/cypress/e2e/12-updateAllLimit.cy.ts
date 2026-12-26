@@ -40,18 +40,24 @@ describe('Module Management Community — Update all above the update limit', ()
         log: false
     }).its('body');
 
-    /** The updates, and the limit as the page reads it; a server without the limit fields answers them undefined */
-    const readLimit = (auth: Auth) => graphql(auth, '{ admin { modulesManagement { availableUpdates } } }')
-        .then(updates => graphql(auth, '{ admin { modulesManagement { maxModulesToUpdate canForceUpdateAll } } }')
-            .then(limits => {
-                expect(updates.errors, 'errors of availableUpdates').to.be.undefined;
-                return limits;
-            })
-            .then(limits => ({
-                availableUpdates: updates.data.admin.modulesManagement.availableUpdates as string[],
-                maxModulesToUpdate: limits.data?.admin?.modulesManagement?.maxModulesToUpdate as number | undefined,
-                canForceUpdateAll: limits.data?.admin?.modulesManagement?.canForceUpdateAll as boolean | undefined
+    /**
+     * The limit and the updates, with the messages of the GraphQL errors: the service answers an error while it restarts.
+     * The limit is read first, so when it is the new one, the updates come from the restarted service too.
+     */
+    const requestLimit = (auth: Auth) => graphql(auth, '{ admin { modulesManagement { maxModulesToUpdate canForceUpdateAll } } }')
+        .then(limits => graphql(auth, '{ admin { modulesManagement { availableUpdates } } }')
+            .then(updates => ({
+                errors: [limits, updates].flatMap(body => (body.errors ?? []).map(error => error.message as string)),
+                availableUpdates: (updates.data?.admin?.modulesManagement?.availableUpdates ?? []) as string[],
+                maxModulesToUpdate: limits.data?.admin?.modulesManagement?.maxModulesToUpdate as number,
+                canForceUpdateAll: limits.data?.admin?.modulesManagement?.canForceUpdateAll as boolean
             })));
+
+    /** The limit and the updates of a service that runs: a GraphQL error fails the test */
+    const readLimit = (auth: Auth) => requestLimit(auth).then(state => {
+        expect(state.errors, 'GraphQL errors of the limit and the updates').to.deep.equal([]);
+        return state;
+    });
 
     const updateAll = (auth: Auth, force: boolean, dryRun = true) => graphql(auth,
         `mutation ($force: Boolean, $dryRun: Boolean) { admin { modulesManagement {
@@ -71,8 +77,8 @@ describe('Module Management Community — Update all above the update limit', ()
         cy.runProvisioningScript({
             script: [{editConfiguration: configPid, properties: {maxModulesToUpdate: String(value)}}]
         });
-        cy.waitUntil(() => readLimit(asRoot()).then(state =>
-            [value, undefined].includes(state.maxModulesToUpdate) && state.availableUpdates.length > 0), {
+        cy.waitUntil(() => requestLimit(asRoot()).then(state =>
+            state.errors.length === 0 && state.maxModulesToUpdate === value && state.availableUpdates.length > 0), {
             timeout: 60000,
             interval: 2000,
             errorMsg: `the limit did not become ${value}, or the service found no update`
@@ -102,8 +108,7 @@ describe('Module Management Community — Update all above the update limit', ()
 
     before(() => {
         readLimit(asRoot()).then(state => {
-            // 10 is the default of the setting
-            originalLimit = state.maxModulesToUpdate ?? 10;
+            originalLimit = state.maxModulesToUpdate;
             updateCount = state.availableUpdates.length;
             expect(updateCount, 'updates that the store offers on this server').to.be.greaterThan(1);
             limit = updateCount - 1;
