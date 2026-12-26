@@ -23,7 +23,7 @@ describe('Module Management Community — scheduled updates', () => {
     let originalLimit: number;
 
     /** Sent by Cypress itself: a request of the page is lost when the page reloads */
-    const readState = (): Cypress.Chainable<State> => cy.request({
+    const queryState = () => cy.request({
         method: 'POST',
         url: '/modules/graphql',
         auth: {user: 'root', pass: Cypress.env('SUPER_USER_PASSWORD')},
@@ -31,7 +31,9 @@ describe('Module Management Community — scheduled updates', () => {
         headers: {Origin: new URL(Cypress.config('baseUrl')).origin},
         body: {query: '{ admin { modulesManagement { availableUpdates(force: true) installedModules maxModulesToUpdate } } }'},
         log: false
-    }).its('body').then(body => {
+    }).its('body');
+
+    const readState = (): Cypress.Chainable<State> => queryState().then(body => {
         expect(body.errors, 'GraphQL errors').to.be.undefined;
         return body.data.admin.modulesManagement as State;
     });
@@ -60,8 +62,12 @@ describe('Module Management Community — scheduled updates', () => {
             .then(jobs => jobs[0]);
     };
 
+    /** The service answers an error while it restarts, so an error is read again and does not fail the test */
     const waitForState = (description: string, matches: (state: State) => boolean): Cypress.Chainable<State> =>
-        cy.waitUntil(() => readState().then(state => (matches(state) ? state : false)), {
+        cy.waitUntil(() => queryState().then(body => {
+            const state = body.errors ? null : body.data.admin.modulesManagement as State;
+            return state && matches(state) ? state : false;
+        }), {
             timeout: 60000,
             interval: 2000,
             errorMsg: `the service did not reach ${description}`
@@ -107,7 +113,7 @@ describe('Module Management Community — scheduled updates', () => {
         schedule(everySunday);
         configure({updateModulesInBackgroundCron: 'not a cron'});
         waitForNoJob();
-        readState().its('installedModules').should('not.be.empty');
+        waitForState('an answer with the installed modules', state => state.installedModules.length > 0);
     });
 
     it('runs on its own, and installs nothing when it finds more updates than the limit', () => {
@@ -124,7 +130,7 @@ describe('Module Management Community — scheduled updates', () => {
                 expect(jobs[0].error).to.contain(`Found ${updateCount} modules with updates, more than the limit of ${limit} (maxModulesToUpdate)`);
             });
             unschedule();
-            readState().then(state => {
+            waitForState('an answer', () => true).then(state => {
                 expect(state.installedModules, 'installed modules').to.have.members(initial.installedModules);
                 expect(state.availableUpdates, 'available updates').to.have.members(initial.availableUpdates);
             });
