@@ -8,6 +8,7 @@ Jahia modules.
 - GraphQL API for module management
 - UI extension for Jahia administration with column filtering
 - Integration with Maven for module metadata resolution
+- Optional [scheduled updates](#scheduled-updates) of the Jahia modules
 
 ## Technologies
 
@@ -124,6 +125,26 @@ The kind of an update comes from the first number that goes up, from the install
 Each kind in the summary is a button: it clears the other filters, checks every type, and shows the modules with that kind of update.
 
 A server that checks no update shows no summary, because no check found that every module is up to date. That is the case of a browsing node of a cluster, and of a server in maintenance or read-only mode. It is also the case while the store index loads after the module starts.
+
+## Scheduled updates
+
+The module can install the available updates of the Jahia modules on a schedule. This is off by default. To turn it on, set a [Quartz cron expression](https://www.quartz-scheduler.org/documentation/quartz-1.8.6/tutorials/crontrigger.html) in `karaf/etc/org.jahia.support.modulemanagement.services.ModuleManagementCommunityService.cfg`:
+
+```properties
+# Every Sunday at 3 AM, in the time zone of the server
+updateModulesInBackgroundCron = 0 0 3 ? * SUN
+```
+
+A change of the file applies at once, except in read-only mode, where Jahia refuses to change its jobs: save the file again, or restart, once that mode ends. An empty value turns the schedule off, and so does an invalid one, which the module logs at `ERROR`. In a cluster, only the processing server runs the job.
+
+Each run reads the store index again, then updates the modules as `updateModules` does, and starts the new versions:
+
+- It installs every kind of update, **major updates included**, which can break a site. List the modules that you update by hand in `excludedModules`: an entry excludes the module of that name, and the modules whose name starts with it and a dot.
+- When it finds more updates than `maxModulesToUpdate`, it installs none of them, and Jahia reports the job as failed. Install some by hand, or raise the limit.
+- It installs nothing when the store does not answer, nor in maintenance or read-only mode.
+- It leaves out an update when a dependency would be unmet, with the reason in the log.
+
+`refreshModuleUpdatesInBackgroundCron` is another schedule: it only reads the store index, every day at 2 AM by default, and installs nothing. `updateOnModuleStartup` installs the updates without the limit each time the module starts, and at each change of this file, a new schedule included.
 
 ## GraphQL API
 

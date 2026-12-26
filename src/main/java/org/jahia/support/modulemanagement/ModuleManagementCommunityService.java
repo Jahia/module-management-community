@@ -74,6 +74,16 @@ public interface ModuleManagementCommunityService {
     UpdateModulesResult updateModules(boolean jahiaOnly, boolean dryRun, List<String> filters, boolean autostart, boolean uninstallPrevious, boolean forceUpdateAll, boolean onStartup) throws IOException;
 
     /**
+     * Reads the store index again, then updates the Jahia modules, as the scheduled job does: the new versions start,
+     * and the update is not forced above the limit {@code maxModulesToUpdate}. Updates nothing when the store does not
+     * answer.
+     *
+     * @return the outcome of {@link #updateModules}, empty when nothing was updated
+     * @throws IOException if the provisioning script cannot be written
+     */
+    UpdateModulesResult updateModulesOnSchedule() throws IOException;
+
+    /**
      * @return the most modules that one update updates without forceUpdateAll, the setting maxModulesToUpdate; 0
      *         means no limit
      */
@@ -193,6 +203,8 @@ public interface ModuleManagementCommunityService {
      * If the URL is unreachable, keeps the current index, or loads the bundled classpath copy when none was read yet.
      * Invalidates the {@link #listAvailableUpdates} cache so the next call recomputes
      * against the fresh index.
+     *
+     * @return true when the store answered
      */
-    void refreshStoreIndex();
+    boolean refreshStoreIndex();
 }
