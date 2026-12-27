@@ -13,6 +13,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Random;
@@ -25,6 +26,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -210,6 +212,30 @@ public class StoreIndexHttpFetcherTest {
             assertTrue("message should mention the size cap, was: " + e.getMessage(),
                     e.getMessage().contains("1024"));
         }
+    }
+
+    @Test(timeout = 20_000)
+    public void abortsAResponseThatKeepsSendingBeyondTheTimeLimit() {
+        // Arrange: a byte every 50 ms never reaches the read timeout
+        server.createContext("/slow", exchange -> {
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream out = exchange.getResponseBody()) {
+                for (int i = 0; i < 40; i++) {
+                    out.write(' ');
+                    out.flush();
+                    Thread.sleep(50);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+
+        // Act
+        IOException e = assertThrows(IOException.class, () -> StoreIndexHttpFetcher.fetchJson(baseUrl + "/slow",
+                StoreIndexUrlValidator::validate, 1024, Duration.ofMillis(300)));
+
+        // Assert
+        assertEquals("Store response exceeds the maximum allowed time of 0 seconds", e.getMessage());
     }
 
     /**

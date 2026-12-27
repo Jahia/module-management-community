@@ -17,7 +17,7 @@ const extractName = (ns, filter) => {
         return '—';
     }
 
-    const escaped = ns.replace(/\./g, '\\.');
+    const escaped = ns.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const m = filter.match(new RegExp(`\\(${escaped}=([^)]+)\\)`));
     return m ? m[1] : filter;
 };

@@ -75,6 +75,7 @@ import javax.jcr.RepositoryException;
 import javax.jcr.query.Query;
 import java.io.*;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -127,6 +128,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     private static final String YAML_AUTOSTART_TRUE = "  autoStart: true\n";
     // siteKey must be a simple identifier to be safe in YAML / karaf commands
     private static final Pattern SITE_KEY_PATTERN = Pattern.compile("^[a-zA-Z0-9_-]+$");
+    private static final Pattern UNSAFE_IN_SCRIPT_TEXT = Pattern.compile("[^a-zA-Z0-9 ._:/,()+-]");
     // Cap the store-index read to defend against an oversized / malicious response body
     private static final int MAX_STORE_INDEX_BYTES = StoreIndexHttpFetcher.MAX_STORE_INDEX_BYTES;
     // Same cap, applied to an admin-supplied provisioning YAML upload
@@ -188,13 +190,23 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                          Map<String, String> requiredVersions) {
             this.name = module.path("name").asText(null);
             this.groupId = module.path(GROUP_ID).asText(null);
-            this.storeUrl = module.path("remoteUrl").asText(null);
+            this.storeUrl = httpsLink(module.path("remoteUrl").asText(null));
             this.title = module.path("title").asText(null);
-            this.icon = module.path("icon").asText(null);
+            this.icon = httpsLink(module.path("icon").asText(null));
             this.status = StringUtils.trimToNull(module.path("status").asText(null));
             this.versions = versions;
             this.downloadUrls = downloadUrls;
             this.requiredVersions = requiredVersions;
+        }
+
+        /** The administration page opens the link in the browser of an administrator: null unless it is an https URL. */
+        private static String httpsLink(String url) {
+            try {
+                URI uri = url == null ? null : new URI(url);
+                return uri != null && "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null ? url : null;
+            } catch (URISyntaxException e) {
+                return null;
+            }
         }
     }
 
@@ -650,6 +662,19 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         return value == null ? null : value.replace("'", "''");
     }
 
+    /** The names for a message or a comment of a script: a character that could end that text becomes an underscore. */
+    private static String scriptText(Collection<String> names) {
+        return UNSAFE_IN_SCRIPT_TEXT.matcher(String.join(", ", names)).replaceAll("_");
+    }
+
+    /** Reads the script of an imported archive, with the limit of a script uploaded on its own. */
+    static String readImportedScript(File yamlFile, int maxBytes) throws IOException {
+        if (yamlFile.length() > maxBytes) {
+            throw new IOException(yamlFile.getName() + " exceeds the maximum allowed size of " + maxBytes + " bytes");
+        }
+        return FileUtils.readFileToString(yamlFile, StandardCharsets.UTF_8);
+    }
+
     /**
      * Builds the provisioning script that installs or upgrades each update.
      *
@@ -670,7 +695,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         sb.append("  autoStart: ").append(autostart).append("\n");
         sb.append("  uninstallPreviousVersion: ").append(uninstallPrevious).append("\n");
         sb.append("  ignoreChecks: true").append("\n");
-        sb.append("- karafCommand: \"log:log 'Bundles ").append(String.join(", ", updates)).append(" installed'\"\n");
+        sb.append("- karafCommand: \"log:log 'Bundles ").append(scriptText(updates)).append(" installed'\"\n");
         return sb.toString();
     }
 
@@ -2203,7 +2228,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                 throw new IOException("Archive '" + archiveName + "' does not contain provisioning.yaml");
             }
 
-            String rawYaml = FileUtils.readFileToString(yamlFile, StandardCharsets.UTF_8);
+            String rawYaml = readImportedScript(yamlFile, MAX_UPLOAD_BYTES);
             // Replace "${archiveRoot}/" (including the slash) with the file: URI of the
             // extraction directory. File.toURI() for a directory always ends with "/",
             // so "file:/tmp/module-import-uuid/bundles/foo.jar" results.
@@ -2747,11 +2772,11 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
         if (!included.isEmpty()) {
             sb.append("- karafCommand: \"log:log 'Provisioning script applied: ")
-                    .append(String.join(", ", included)).append("'\"\n");
+                    .append(scriptText(included)).append("'\"\n");
         }
 
         if (!skipped.isEmpty()) {
-            sb.append("# Excluded modules: ").append(String.join(", ", skipped)).append("\n");
+            sb.append("# Excluded modules: ").append(scriptText(skipped)).append("\n");
         }
 
         return sb.toString();

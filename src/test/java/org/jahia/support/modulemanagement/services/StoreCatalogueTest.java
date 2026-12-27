@@ -9,8 +9,12 @@ import org.junit.Test;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
 
+import java.io.File;
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -160,6 +164,57 @@ public class StoreCatalogueTest {
                 Collections.singletonMap("m/1.0.0", "https://h/it's.jar"), key -> 80, 80, true, true);
 
         assertTrue(script, script.contains("'https://h/it''s.jar'\n"));
+    }
+
+    @Test
+    public void theUpdateScriptKeepsAVersionInsideTheTextOfItsLogCommand() {
+        String update = "m/1.0.0 : 9' ; bundle:install evil; echo \"\\\n- url: x";
+        String script = ModuleManagementCommunityServiceImpl.buildUpdateScript(Collections.singleton(update),
+                Collections.singletonMap(update, "https://h/m.jar"), key -> 80, 80, true, true);
+
+        assertEquals("- karafCommand: \"log:log 'Bundles m/1.0.0 : 9_ _ bundle:install evil_ echo ___- url: x installed'\"\n",
+                script.substring(script.indexOf("- karafCommand: ")));
+    }
+
+    @Test
+    public void theProvisioningScriptKeepsAnUnknownModuleInsideItsComment() {
+        String script = service.generateProvisioningScript(Collections.singletonList("m\n- installBundle: 'mvn:evil/evil/1.0'"));
+
+        assertTrue(script, script.endsWith("# Excluded modules: m_- installBundle: _mvn:evil/evil/1.0_ (not found)\n"));
+    }
+
+    @Test
+    public void givesOnlyTheHttpsLinksOfTheStore() throws Exception {
+        load(linked("hostless", "https:alert(1)", "//example.com/icon.png") + ","
+                + linked("safe", "https://store.jahia.com/safe.html", "https://store.jahia.com/safe.png") + ","
+                + linked("script", "javascript:alert(1)", "data:image/svg+xml,x") + ","
+                + linked("spaced", " javascript:alert(1)", "http://example.com/icon.png"));
+
+        List<String> links = service.getStoreModulesNotInstalled(null).stream()
+                .map(info -> info.get("symbolicName") + "|" + info.get("storeUrl") + "|" + info.get("icon")).collect(Collectors.toList());
+
+        assertEquals(Arrays.asList("hostless||", "safe|https://store.jahia.com/safe.html|https://store.jahia.com/safe.png",
+                "script||", "spaced||"), links);
+        assertEquals("", service.getStoreVersionsForBundle("script").get(0).get("storeUrl"));
+    }
+
+    @Test
+    public void readsNoImportedScriptAboveTheLimit() throws Exception {
+        File script = File.createTempFile("provisioning", ".yaml");
+        try {
+            Files.write(script.toPath(), "- a: b\n".getBytes(StandardCharsets.UTF_8));
+
+            assertEquals("- a: b\n", ModuleManagementCommunityServiceImpl.readImportedScript(script, 7));
+            IOException e = assertThrows(IOException.class, () -> ModuleManagementCommunityServiceImpl.readImportedScript(script, 6));
+            assertEquals(script.getName() + " exceeds the maximum allowed size of 6 bytes", e.getMessage());
+        } finally {
+            Files.delete(script.toPath());
+        }
+    }
+
+    private static String linked(String name, String remoteUrl, String icon) {
+        String module = module(name, version("1.0.0", MAVEN + name + "/1.0.0/" + name + "-1.0.0.jar"));
+        return "{\"remoteUrl\":" + json(remoteUrl) + ",\"icon\":" + json(icon) + "," + module.substring(1);
     }
 
     @SuppressWarnings("unchecked")
