@@ -17,6 +17,8 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Random;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
@@ -216,14 +218,14 @@ public class StoreIndexHttpFetcherTest {
 
     @Test(timeout = 20_000)
     public void abortsAResponseThatKeepsSendingBeyondTheTimeLimit() {
-        // Arrange: a byte every 50 ms never reaches the read timeout
+        // Arrange: the second part comes after the time limit, and long before the read timeout
         server.createContext("/slow", exchange -> {
             exchange.sendResponseHeaders(200, 0);
             try (OutputStream out = exchange.getResponseBody()) {
-                for (int i = 0; i < 40; i++) {
+                out.write(' ');
+                out.flush();
+                if (!new CountDownLatch(1).await(1, TimeUnit.SECONDS)) {
                     out.write(' ');
-                    out.flush();
-                    Thread.sleep(50);
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

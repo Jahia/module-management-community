@@ -201,12 +201,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
         /** The administration page opens the link in the browser of an administrator: null unless it is an https URL. */
         private static String httpsLink(String url) {
-            try {
-                URI uri = url == null ? null : new URI(url);
-                return uri != null && "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null ? url : null;
-            } catch (URISyntaxException e) {
-                return null;
-            }
+            return StringUtils.startsWithIgnoreCase(url, "https://") ? url : null;
         }
     }
 
@@ -278,8 +273,6 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
      * The empty/not-populated snapshot: no updates map, no check timestamp.
      */
     private static final UpdatesSnapshot EMPTY_SNAPSHOT = new UpdatesSnapshot(null, null, false, false);
-    /** Empty too, after a failed read of the store: the next check reads the store again, and says when it fails again. */
-    private static final UpdatesSnapshot UNCHECKED_UNREACHABLE_SNAPSHOT = new UpdatesSnapshot(null, null, false, true);
 
     /** How long a check answers the calls that are not forced. */
     private static final Duration UPDATES_CACHE_WINDOW = Duration.ofHours(2);
@@ -1092,9 +1085,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         }
         // The result of the last check now comes from a store that did not answer, and ages as such
         UpdatesSnapshot snapshot = updatesSnapshot.get();
-        if (snapshot.updates == null) {
-            updatesSnapshot.set(UNCHECKED_UNREACHABLE_SNAPSHOT);
-        } else if (!dropWhenTooOld(snapshot)) {
+        if (snapshot.updates != null && !dropWhenTooOld(snapshot)) {
             updatesSnapshot.set(new UpdatesSnapshot(snapshot.updates, snapshot.checkedAt, snapshot.withMaven, true));
         }
         return false;
@@ -1231,7 +1222,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             }
             parseModules(modulesNode, index, notOffered);
         }
-        if (!notOffered.isEmpty()) {
+        if (!notOffered.isEmpty() && logger.isWarnEnabled()) {
             logger.warn("Store catalogue: {} module(s) or version(s) not offered, their name, version or download URL breaks "
                     + "the rules of the README section Store download URLs (JVM property {}): {}",
                     notOffered.size(), StoreDownloadUrlPolicy.ALLOWED_HOSTS_PROPERTY, sanitizeForLog(notOffered.toString()));

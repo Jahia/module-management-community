@@ -189,13 +189,15 @@ public class StoreCatalogueTest {
         load(linked("hostless", "https:alert(1)", "//example.com/icon.png") + ","
                 + linked("safe", "https://store.jahia.com/safe.html", "https://store.jahia.com/safe.png") + ","
                 + linked("script", "javascript:alert(1)", "data:image/svg+xml,x") + ","
-                + linked("spaced", " javascript:alert(1)", "http://example.com/icon.png"));
+                + linked("spaced", " javascript:alert(1)", "http://example.com/icon.png") + ","
+                + linked("underscored", "https://my_store.example.com/a.html", "https://my_store.example.com/my icon.png"));
 
         List<String> links = service.getStoreModulesNotInstalled(null).stream()
                 .map(info -> info.get("symbolicName") + "|" + info.get("storeUrl") + "|" + info.get("icon")).collect(Collectors.toList());
 
         assertEquals(Arrays.asList("hostless||", "safe|https://store.jahia.com/safe.html|https://store.jahia.com/safe.png",
-                "script||", "spaced||"), links);
+                "script||", "spaced||",
+                "underscored|https://my_store.example.com/a.html|https://my_store.example.com/my icon.png"), links);
         assertEquals("", service.getStoreVersionsForBundle("script").get(0).get("storeUrl"));
     }
 
@@ -221,7 +223,7 @@ public class StoreCatalogueTest {
                     if ("warn".equals(method.getName())) {
                         logged.add(Arrays.deepToString(args));
                     }
-                    return null;
+                    return method.getReturnType() == boolean.class ? true : null;
                 }));
 
         load(module("font\nawesome") + "," + module("tools", version("1.0\nERROR", MAVEN)));

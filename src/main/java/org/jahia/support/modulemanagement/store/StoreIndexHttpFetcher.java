@@ -36,7 +36,10 @@ public final class StoreIndexHttpFetcher {
     private static final int MAX_REDIRECTS = 5;
     private static final int CONNECT_TIMEOUT_MS = 10_000;
     private static final int READ_TIMEOUT_MS = 60_000;
-    /** Ends a response that keeps sending a few bytes, which never reaches the read timeout. */
+    /**
+     * Ends a response body that keeps sending a few bytes, which never reaches the read timeout. The time is checked
+     * between two reads, so the wait for the response headers has the read timeout alone.
+     */
     private static final Duration MAX_FETCH_TIME = Duration.ofMinutes(5);
     private static final int READ_CHUNK_BYTES = 8192;
 
