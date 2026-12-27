@@ -304,49 +304,58 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             return;
         }
 
-        // If ModuleManagementCommunityConfig.refreshModuleUpdatesInBackgroundCronis set we need to create the configuration file to start the service
-        if (config.refreshModuleUpdatesInBackgroundCron() != null) {
-            try {
-                Map<String, String> properties = new HashMap<>();
-                properties.put("refreshModuleUpdatesInBackgroundCron", config.refreshModuleUpdatesInBackgroundCron());
-                configurationAdmin.getConfiguration("org.jahia.support.modulemanagement.services.RefreshModuleUpdatesInBackground", null).updateIfDifferent(new MapToDictionary(properties));
-                logger.info("Configuration for RefreshModuleUpdatesInBackground updated with cron expression: {}", config.refreshModuleUpdatesInBackgroundCron());
-            } catch (IOException e) {
-                logger.error("Error updating configuration for RefreshModuleUpdatesInBackground", e);
-            }
-        }
-
+        configureStoreIndexRefresh(config.refreshModuleUpdatesInBackgroundCron());
         if (settingsBean.isProcessingServer()) {
-            if (config.updateOnModuleStartup()) {
-                logger.info("ModuleManagementCommunityService is configured to update modules on startup");
-                if (securityUpdatesOnly) {
-                    logger.warn("updateOnModuleStartup installs every update: updateModulesInBackgroundSecurityOnly applies only to the scheduled updates");
-                }
-                // Load the store index first (fast), then trigger the actual update
-                CompletableFuture.runAsync(() -> {
-                    refreshStoreIndex();
-                    try {
-                        updateModules(true, false, null, true, true, true, false);
-                        logger.info("Modules update upon startup is done successfully");
-                    } catch (IOException e) {
-                        logger.error("Error updating modules on startup", e);
-                    }
-                }).exceptionally(ex -> {
-                    logger.error("Error during module update on startup", ex);
-                    return null;
-                });
-            } else {
-                // Fast path: load the JSON store index asynchronously.
-                // No Maven calls at startup — the UI is responsive immediately.
-                CompletableFuture.runAsync(() -> {
-                    refreshStoreIndex();
-                    logger.info("Store module index loaded upon startup");
-                }).exceptionally(ex -> {
-                    logger.error("Error loading store module index on startup", ex);
-                    return null;
-                });
-                logger.info("ModuleManagementCommunityService startup: store index refresh scheduled");
+            loadStoreIndexOnStartup(config.updateOnModuleStartup());
+        }
+    }
+
+    /** Creates the configuration that starts the scheduled refresh of the store index, when it has a cron expression. */
+    private void configureStoreIndexRefresh(@Nullable String cron) {
+        if (cron == null) {
+            return;
+        }
+        try {
+            Map<String, String> properties = new HashMap<>();
+            properties.put("refreshModuleUpdatesInBackgroundCron", cron);
+            configurationAdmin.getConfiguration("org.jahia.support.modulemanagement.services.RefreshModuleUpdatesInBackground", null).updateIfDifferent(new MapToDictionary(properties));
+            logger.info("Configuration for RefreshModuleUpdatesInBackground updated with cron expression: {}", cron);
+        } catch (IOException e) {
+            logger.error("Error updating configuration for RefreshModuleUpdatesInBackground", e);
+        }
+    }
+
+    /** Loads the store index in the background, then updates the modules when the configuration asks for it. */
+    private void loadStoreIndexOnStartup(boolean updateModules) {
+        if (updateModules) {
+            logger.info("ModuleManagementCommunityService is configured to update modules on startup");
+            if (securityUpdatesOnly) {
+                logger.warn("updateOnModuleStartup installs every update: updateModulesInBackgroundSecurityOnly applies only to the scheduled updates");
             }
+            // Load the store index first (fast), then trigger the actual update
+            CompletableFuture.runAsync(() -> {
+                refreshStoreIndex();
+                try {
+                    updateModules(true, false, null, true, true, true, false);
+                    logger.info("Modules update upon startup is done successfully");
+                } catch (IOException e) {
+                    logger.error("Error updating modules on startup", e);
+                }
+            }).exceptionally(ex -> {
+                logger.error("Error during module update on startup", ex);
+                return null;
+            });
+        } else {
+            // Fast path: load the JSON store index asynchronously.
+            // No Maven calls at startup — the UI is responsive immediately.
+            CompletableFuture.runAsync(() -> {
+                refreshStoreIndex();
+                logger.info("Store module index loaded upon startup");
+            }).exceptionally(ex -> {
+                logger.error("Error loading store module index on startup", ex);
+                return null;
+            });
+            logger.info("ModuleManagementCommunityService startup: store index refresh scheduled");
         }
     }
 
