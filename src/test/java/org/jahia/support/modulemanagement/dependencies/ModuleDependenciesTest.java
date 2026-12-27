@@ -147,6 +147,20 @@ public class ModuleDependenciesTest {
         assertTrue(expected.getMessage(), expected.getMessage().startsWith("Cannot read the module dependencies of x 1.0.0"));
     }
 
+    @Test
+    public void refusesAJahiaDependsThatJahiaCannotRead() throws IOException {
+        for (String jahiaDepends : Arrays.asList("=", "a=[")) {
+            Manifest manifest = manifest("Manifest-Version: 1.0\n"
+                    + "Bundle-SymbolicName: x\n"
+                    + "Bundle-Version: 1.0.0\n"
+                    + "Jahia-Depends: " + jahiaDepends + "\n"
+                    + "\n");
+            IllegalArgumentException expected = assertThrows(jahiaDepends + " must not stop the other updates",
+                    IllegalArgumentException.class, () -> ModuleDependencies.fromManifest(manifest));
+            assertTrue(expected.getMessage(), expected.getMessage().startsWith("Cannot read the module dependencies of x 1.0.0"));
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private static <T> T stub(Class<T> type, Map<String, Object> answers) {
         return (T) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> {

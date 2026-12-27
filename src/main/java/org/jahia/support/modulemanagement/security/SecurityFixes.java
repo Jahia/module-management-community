@@ -39,7 +39,7 @@ public final class SecurityFixes {
             return readReport(service);
         } catch (InvocationTargetException e) {
             throw new SecurityFixesUnavailableException("the module security-updates failed: " + e.getCause(), e.getCause());
-        } catch (ReflectiveOperationException | LinkageError | ClassCastException e) {
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
             throw new SecurityFixesUnavailableException("this version of the module security-updates is not supported: " + e, e);
         } finally {
             bundleContext.ungetService(reference);

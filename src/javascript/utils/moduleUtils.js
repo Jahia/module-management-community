@@ -42,8 +42,15 @@ export const resolveAllDependentModules = (targetModule, dependencyStructure, up
     });
 
     const result = new Set([targetModule]);
+    // Two modules can depend on each other: each one is walked once
+    const walked = new Set();
 
     const findDependentModules = module => {
+        if (walked.has(module)) {
+            return;
+        }
+
+        walked.add(module);
         const dependentModules = reverseDependencyMap[module] || new Set();
         dependentModules.forEach(dependentModule => {
             if (!result.has(dependentModule) && updatesAvailable.some(u => u.name === dependentModule)) {

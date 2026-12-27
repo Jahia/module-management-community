@@ -359,7 +359,9 @@ The value is vetted before every request, and again on every redirect hop:
 | Redirects are not auto-followed | a 302 from an allowed host to `169.254.169.254` |
 
 A rejected value is logged at `ERROR` and replaced by the shipped default; the module then serves the
-catalogue bundled in the jar, so update detection degrades rather than failing.
+catalogue bundled in the jar, so update detection degrades rather than failing. The same applies to a server
+that has not reached the store since the module started: the page then shows the updates of the bundled catalogue,
+which are as old as the module, and does not say so. The log does.
 
 **Upgrade impact.** The policy is intentionally *not* configurable through OSGi — an allow-list stored
 in the file an attacker can overwrite would defend nothing. If you point `storeModuleListUrl` at an

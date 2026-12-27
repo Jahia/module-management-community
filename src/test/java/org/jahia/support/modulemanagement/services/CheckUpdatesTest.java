@@ -282,6 +282,22 @@ public class CheckUpdatesTest {
     }
 
     @Test
+    public void aServerThatNeverReadTheStoreKeepsCheckingWithTheBundledIndex() throws Exception {
+        service.storeJson = null;
+        service.clock = Clock.fixed(CHECK_TIME, ZoneOffset.UTC);
+        assertFalse(service.refreshStoreIndex());
+        service.listAvailableUpdates(true, null, false);
+
+        Instant threeDaysLater = CHECK_TIME.plus(Duration.ofDays(3));
+        service.clock = Clock.fixed(threeDaysLater, ZoneOffset.UTC);
+        service.listAvailableUpdates(true, null, false);
+
+        assertFalse("the updates of the bundled index still show", service.isStoreUnreachableTooLong());
+        assertEquals(threeDaysLater, service.getLastUpdateTime());
+        assertEquals("no page load waits for the store", 1, service.storeIndexReads);
+    }
+
+    @Test
     public void aResultOfAnUnreachableStoreYoungerThanADayAnswersWithoutReadingTheStore() throws Exception {
         Instant checkedAt = CHECK_TIME;
         readOneModuleIndex();

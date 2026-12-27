@@ -127,6 +127,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     private static final String YAML_AUTOSTART_TRUE = "  autoStart: true\n";
     // siteKey must be a simple identifier to be safe in YAML / karaf commands
     private static final Pattern SITE_KEY_PATTERN = Pattern.compile("^[a-zA-Z0-9_-]+$");
+    private static final Pattern UNSAFE_IN_SCRIPT_TEXT = Pattern.compile("[^a-zA-Z0-9 ._:/,()+-]");
     // Cap the store-index read to defend against an oversized / malicious response body
     private static final int MAX_STORE_INDEX_BYTES = StoreIndexHttpFetcher.MAX_STORE_INDEX_BYTES;
     // Same cap, applied to an admin-supplied provisioning YAML upload
@@ -188,13 +189,18 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                          Map<String, String> requiredVersions) {
             this.name = module.path("name").asText(null);
             this.groupId = module.path(GROUP_ID).asText(null);
-            this.storeUrl = module.path("remoteUrl").asText(null);
+            this.storeUrl = httpsLink(module.path("remoteUrl").asText(null));
             this.title = module.path("title").asText(null);
-            this.icon = module.path("icon").asText(null);
+            this.icon = httpsLink(module.path("icon").asText(null));
             this.status = StringUtils.trimToNull(module.path("status").asText(null));
             this.versions = versions;
             this.downloadUrls = downloadUrls;
             this.requiredVersions = requiredVersions;
+        }
+
+        /** The administration page opens the link in the browser of an administrator: null unless it is an https URL. */
+        private static String httpsLink(String url) {
+            return url != null && url.regionMatches(true, 0, "https://", 0, 8) ? url : null;
         }
     }
 
@@ -304,49 +310,58 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             return;
         }
 
-        // If ModuleManagementCommunityConfig.refreshModuleUpdatesInBackgroundCronis set we need to create the configuration file to start the service
-        if (config.refreshModuleUpdatesInBackgroundCron() != null) {
-            try {
-                Map<String, String> properties = new HashMap<>();
-                properties.put("refreshModuleUpdatesInBackgroundCron", config.refreshModuleUpdatesInBackgroundCron());
-                configurationAdmin.getConfiguration("org.jahia.support.modulemanagement.services.RefreshModuleUpdatesInBackground", null).updateIfDifferent(new MapToDictionary(properties));
-                logger.info("Configuration for RefreshModuleUpdatesInBackground updated with cron expression: {}", config.refreshModuleUpdatesInBackgroundCron());
-            } catch (IOException e) {
-                logger.error("Error updating configuration for RefreshModuleUpdatesInBackground", e);
-            }
-        }
-
+        configureStoreIndexRefresh(config.refreshModuleUpdatesInBackgroundCron());
         if (settingsBean.isProcessingServer()) {
-            if (config.updateOnModuleStartup()) {
-                logger.info("ModuleManagementCommunityService is configured to update modules on startup");
-                if (securityUpdatesOnly) {
-                    logger.warn("updateOnModuleStartup installs every update: updateModulesInBackgroundSecurityOnly applies only to the scheduled updates");
-                }
-                // Load the store index first (fast), then trigger the actual update
-                CompletableFuture.runAsync(() -> {
-                    refreshStoreIndex();
-                    try {
-                        updateModules(true, false, null, true, true, true, false);
-                        logger.info("Modules update upon startup is done successfully");
-                    } catch (IOException e) {
-                        logger.error("Error updating modules on startup", e);
-                    }
-                }).exceptionally(ex -> {
-                    logger.error("Error during module update on startup", ex);
-                    return null;
-                });
-            } else {
-                // Fast path: load the JSON store index asynchronously.
-                // No Maven calls at startup — the UI is responsive immediately.
-                CompletableFuture.runAsync(() -> {
-                    refreshStoreIndex();
-                    logger.info("Store module index loaded upon startup");
-                }).exceptionally(ex -> {
-                    logger.error("Error loading store module index on startup", ex);
-                    return null;
-                });
-                logger.info("ModuleManagementCommunityService startup: store index refresh scheduled");
+            loadStoreIndexOnStartup(config.updateOnModuleStartup());
+        }
+    }
+
+    /** Creates the configuration that starts the scheduled refresh of the store index, when it has a cron expression. */
+    private void configureStoreIndexRefresh(@Nullable String cron) {
+        if (cron == null) {
+            return;
+        }
+        try {
+            Map<String, String> properties = new HashMap<>();
+            properties.put("refreshModuleUpdatesInBackgroundCron", cron);
+            configurationAdmin.getConfiguration("org.jahia.support.modulemanagement.services.RefreshModuleUpdatesInBackground", null).updateIfDifferent(new MapToDictionary(properties));
+            logger.info("Configuration for RefreshModuleUpdatesInBackground updated with cron expression: {}", cron);
+        } catch (IOException e) {
+            logger.error("Error updating configuration for RefreshModuleUpdatesInBackground", e);
+        }
+    }
+
+    /** Loads the store index in the background, then updates the modules when the configuration asks for it. */
+    private void loadStoreIndexOnStartup(boolean updateModules) {
+        if (updateModules) {
+            logger.info("ModuleManagementCommunityService is configured to update modules on startup");
+            if (securityUpdatesOnly) {
+                logger.warn("updateOnModuleStartup installs every update: updateModulesInBackgroundSecurityOnly applies only to the scheduled updates");
             }
+            // Load the store index first (fast), then trigger the actual update
+            CompletableFuture.runAsync(() -> {
+                refreshStoreIndex();
+                try {
+                    updateModules(true, false, null, true, true, true, false);
+                    logger.info("Modules update upon startup is done successfully");
+                } catch (IOException e) {
+                    logger.error("Error updating modules on startup", e);
+                }
+            }).exceptionally(ex -> {
+                logger.error("Error during module update on startup", ex);
+                return null;
+            });
+        } else {
+            // Fast path: load the JSON store index asynchronously.
+            // No Maven calls at startup — the UI is responsive immediately.
+            CompletableFuture.runAsync(() -> {
+                refreshStoreIndex();
+                logger.info("Store module index loaded upon startup");
+            }).exceptionally(ex -> {
+                logger.error("Error loading store module index on startup", ex);
+                return null;
+            });
+            logger.info("ModuleManagementCommunityService startup: store index refresh scheduled");
         }
     }
 
@@ -641,6 +656,19 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         return value == null ? null : value.replace("'", "''");
     }
 
+    /** The names for a message or a comment of a script: a character that could end that text becomes an underscore. */
+    private static String scriptText(Collection<String> names) {
+        return UNSAFE_IN_SCRIPT_TEXT.matcher(String.join(", ", names)).replaceAll("_");
+    }
+
+    /** Reads the script of an imported archive, with the limit of a script uploaded on its own. */
+    static String readImportedScript(File yamlFile, int maxBytes) throws IOException {
+        if (yamlFile.length() > maxBytes) {
+            throw new IOException(yamlFile.getName() + " exceeds the maximum allowed size of " + maxBytes + " bytes");
+        }
+        return FileUtils.readFileToString(yamlFile, StandardCharsets.UTF_8);
+    }
+
     /**
      * Builds the provisioning script that installs or upgrades each update.
      *
@@ -661,7 +689,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         sb.append("  autoStart: ").append(autostart).append("\n");
         sb.append("  uninstallPreviousVersion: ").append(uninstallPrevious).append("\n");
         sb.append("  ignoreChecks: true").append("\n");
-        sb.append("- karafCommand: \"log:log 'Bundles ").append(String.join(", ", updates)).append(" installed'\"\n");
+        sb.append("- karafCommand: \"log:log 'Bundles ").append(scriptText(updates)).append(" installed'\"\n");
         return sb.toString();
     }
 
@@ -1193,10 +1221,10 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             }
             parseModules(modulesNode, index, notOffered);
         }
-        if (!notOffered.isEmpty()) {
+        if (!notOffered.isEmpty() && logger.isWarnEnabled()) {
             logger.warn("Store catalogue: {} module(s) or version(s) not offered, their name, version or download URL breaks "
                     + "the rules of the README section Store download URLs (JVM property {}): {}",
-                    notOffered.size(), StoreDownloadUrlPolicy.ALLOWED_HOSTS_PROPERTY, notOffered);
+                    notOffered.size(), StoreDownloadUrlPolicy.ALLOWED_HOSTS_PROPERTY, sanitizeForLog(notOffered.toString()));
         }
         return index;
     }
@@ -2194,7 +2222,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                 throw new IOException("Archive '" + archiveName + "' does not contain provisioning.yaml");
             }
 
-            String rawYaml = FileUtils.readFileToString(yamlFile, StandardCharsets.UTF_8);
+            String rawYaml = readImportedScript(yamlFile, MAX_UPLOAD_BYTES);
             // Replace "${archiveRoot}/" (including the slash) with the file: URI of the
             // extraction directory. File.toURI() for a directory always ends with "/",
             // so "file:/tmp/module-import-uuid/bundles/foo.jar" results.
@@ -2738,11 +2766,11 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
         if (!included.isEmpty()) {
             sb.append("- karafCommand: \"log:log 'Provisioning script applied: ")
-                    .append(String.join(", ", included)).append("'\"\n");
+                    .append(scriptText(included)).append("'\"\n");
         }
 
         if (!skipped.isEmpty()) {
-            sb.append("# Excluded modules: ").append(String.join(", ", skipped)).append("\n");
+            sb.append("# Excluded modules: ").append(scriptText(skipped)).append("\n");
         }
 
         return sb.toString();

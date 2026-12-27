@@ -13,9 +13,12 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Random;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
@@ -25,6 +28,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -210,6 +214,30 @@ public class StoreIndexHttpFetcherTest {
             assertTrue("message should mention the size cap, was: " + e.getMessage(),
                     e.getMessage().contains("1024"));
         }
+    }
+
+    @Test(timeout = 20_000)
+    public void abortsAResponseThatKeepsSendingBeyondTheTimeLimit() {
+        // Arrange: the second part comes after the time limit, and long before the read timeout
+        server.createContext("/slow", exchange -> {
+            exchange.sendResponseHeaders(200, 0);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(' ');
+                out.flush();
+                if (!new CountDownLatch(1).await(1, TimeUnit.SECONDS)) {
+                    out.write(' ');
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+
+        // Act
+        IOException e = assertThrows(IOException.class, () -> StoreIndexHttpFetcher.fetchJson(baseUrl + "/slow",
+                StoreIndexUrlValidator::validate, 1024, Duration.ofMillis(300)));
+
+        // Assert
+        assertEquals("Store response exceeds the maximum allowed time of 0 seconds", e.getMessage());
     }
 
     /**
