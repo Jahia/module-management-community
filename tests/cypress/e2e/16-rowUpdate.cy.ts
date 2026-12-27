@@ -10,40 +10,48 @@ describe('Module Management Community — update of one module', () => {
     const first = 'jcontent';
     const second = 'module-management-community';
 
+    /** The installed version of a module, as "name/version", in the entries "name/version:state" of the server */
+    const installedVersion = (installed: string[], name: string) => {
+        const entry = installed.find(module => module.startsWith(`${name}/`));
+        return entry.substring(0, entry.lastIndexOf(':'));
+    };
+
+    /** Gives the page a major update of both modules, and a dependency of each one on the other */
+    const patchAnswer = (operation, modulesManagement, updates: string[]) => {
+        const dependencies = {[first]: [`${second} [1.0,2.0)`], [second]: [`${first} [1.0,99.0)`]};
+        if (operation?.operationName === 'AvailableUpdates' && modulesManagement) {
+            modulesManagement.availableUpdates = updates;
+        }
+
+        if (operation?.operationName === 'ModuleRow' && modulesManagement?.bundle && dependencies[operation.variables.module]) {
+            modulesManagement.bundle.moduleDependencies = dependencies[operation.variables.module];
+        }
+    };
+
+    const patchAnswers = (operations, body, updates: string[]) => {
+        const results = Array.isArray(body) ? body : [body];
+        operations.forEach((operation, index) => patchAnswer(operation, results[index]?.data?.admin?.modulesManagement, updates));
+    };
+
+    const updateAnswer = {data: {admin: {modulesManagement: {
+        updateModules: {modules: [first, second], yamlScript: null, skipped: [], unchecked: [], limitWarning: null}
+    }}}};
+
     it('updates two modules that depend on each other', () => {
         let updates: string[] = [];
         cy.apollo({queryFile: 'graphql/query/getInstalledModules.graphql'}).then(response => {
             const installed: string[] = response.data.admin.modulesManagement.installedModules;
-            updates = [first, second].map(name => {
-                const entry = installed.find(module => module.startsWith(`${name}/`));
-                return `${entry.substring(0, entry.lastIndexOf(':'))}:99.0.0`;
-            });
+            updates = [first, second].map(name => `${installedVersion(installed, name)}:99.0.0`);
         });
-        const dependencies = {[first]: [`${second} [1.0,2.0)`], [second]: [`${first} [1.0,99.0)`]};
         cy.intercept('POST', '**/modules/graphql', req => {
             const operations = Array.isArray(req.body) ? req.body : [req.body];
             if (operations.some(operation => operation?.query?.includes('updateModules('))) {
                 req.alias = 'UpdateModules';
-                const answer = {data: {admin: {modulesManagement: {
-                    updateModules: {modules: [first, second], yamlScript: null, skipped: [], unchecked: [], limitWarning: null}
-                }}}};
-                req.reply(Array.isArray(req.body) ? operations.map(() => answer) : answer);
+                req.reply(Array.isArray(req.body) ? operations.map(() => updateAnswer) : updateAnswer);
                 return;
             }
 
-            req.continue(res => {
-                const results = Array.isArray(res.body) ? res.body : [res.body];
-                operations.forEach((operation, index) => {
-                    const modulesManagement = results[index]?.data?.admin?.modulesManagement;
-                    if (operation?.operationName === 'AvailableUpdates' && modulesManagement) {
-                        modulesManagement.availableUpdates = updates;
-                    }
-
-                    if (operation?.operationName === 'ModuleRow' && modulesManagement?.bundle && dependencies[operation.variables.module]) {
-                        modulesManagement.bundle.moduleDependencies = dependencies[operation.variables.module];
-                    }
-                });
-            });
+            req.continue(res => patchAnswers(operations, res.body, updates));
         });
         cy.login();
         cy.visit(adminPath);
