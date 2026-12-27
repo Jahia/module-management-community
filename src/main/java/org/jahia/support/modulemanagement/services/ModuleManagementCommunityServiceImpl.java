@@ -47,6 +47,9 @@ import org.jahia.support.modulemanagement.UpdateModulesResult;
 import org.jahia.support.modulemanagement.config.ModuleManagementCommunityConfig;
 import org.jahia.support.modulemanagement.dependencies.ModuleDependencies;
 import org.jahia.support.modulemanagement.dependencies.UpdateDependencyCheck;
+import org.jahia.support.modulemanagement.security.SecurityFix;
+import org.jahia.support.modulemanagement.security.SecurityFixes;
+import org.jahia.support.modulemanagement.security.SecurityFixesUnavailableException;
 import org.jahia.support.modulemanagement.store.StoreDownloadUrlPolicy;
 import org.jahia.support.modulemanagement.store.StoreIndexHttpFetcher;
 import org.jahia.support.modulemanagement.store.StoreIndexUrlRejectedException;
@@ -279,6 +282,8 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     private int maxModulesToUpdate;
     /** False when the cron expression of the scheduled updates is empty; a test sets its own. */
     boolean scheduledUpdatesEnabled;
+    /** True when a scheduled update installs the security fixes alone; a test sets its own. */
+    boolean securityUpdatesOnly;
 
     @Activate
     public void activate(ModuleManagementCommunityConfig config, BundleContext bundleContext) {
@@ -292,6 +297,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         excludeModules = excludedModulePatterns(config.excludedModules());
         maxModulesToUpdate = config.maxModulesToUpdate();
         scheduledUpdatesEnabled = StringUtils.isNotBlank(config.updateModulesInBackgroundCron());
+        securityUpdatesOnly = config.updateModulesInBackgroundSecurityOnly();
         SettingsBean settingsBean = SettingsBean.getInstance();
         if (settingsBean.isMaintenanceMode() || settingsBean.isReadOnlyMode() || settingsBean.isFullReadOnlyMode()) {
             logger.warn(SERVICE_IS_NOT_AVAILABLE_IN_READ_ONLY_MODE);
@@ -313,6 +319,9 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         if (settingsBean.isProcessingServer()) {
             if (config.updateOnModuleStartup()) {
                 logger.info("ModuleManagementCommunityService is configured to update modules on startup");
+                if (securityUpdatesOnly) {
+                    logger.warn("updateOnModuleStartup installs every update: updateModulesInBackgroundSecurityOnly applies only to the scheduled updates");
+                }
                 // Load the store index first (fast), then trigger the actual update
                 CompletableFuture.runAsync(() -> {
                     refreshStoreIndex();
@@ -392,11 +401,39 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
         String limitWarning = checkUpdateLimit(updates.size(), maxModulesToUpdate, forceUpdateAll, dryRun);
 
+        return installUpdates(updates, updatesSnapshot.get().updates,
+                new UpdateOptions(dryRun, autostart, uninstallPrevious, onStartup, limitWarning));
+    }
+
+    /** How {@link #installUpdates} runs, and the warning about the limit that its result carries. */
+    static final class UpdateOptions {
+        final boolean dryRun;
+        final boolean autostart;
+        final boolean uninstallPrevious;
+        final boolean onStartup;
+        final String limitWarning;
+
+        UpdateOptions(boolean dryRun, boolean autostart, boolean uninstallPrevious, boolean onStartup, String limitWarning) {
+            this.dryRun = dryRun;
+            this.autostart = autostart;
+            this.uninstallPrevious = uninstallPrevious;
+            this.onStartup = onStartup;
+            this.limitWarning = limitWarning;
+        }
+    }
+
+    /**
+     * Checks the dependencies of the updates, then writes the script that provisioning runs, or only logs it in a dry run.
+     *
+     * @param updates        the update keys to install
+     * @param currentUpdates the download URL of each update, by update key
+     */
+    UpdateModulesResult installUpdates(Set<String> updates, Map<String, String> currentUpdates, UpdateOptions options) throws IOException {
         if (logger.isInfoEnabled()) {
             logger.info("Updating modules: {}", String.join(", ", updates));
         }
 
-        Map<String, String> currentUpdates = updatesSnapshot.get().updates;
+        SettingsBean settingsBean = SettingsBean.getInstance();
         UpdatePlan plan = planUpdates(updates, currentUpdates, dependencyCheck, activeModules());
         Map<String, String> skipped = plan.dependencies.getSkipped();
         if (!skipped.isEmpty()) {
@@ -404,12 +441,12 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         }
         updates = plan.updates;
         if (updates.isEmpty()) {
-            return new UpdateModulesResult(Collections.emptySet(), null, skipped, Collections.emptyMap(), limitWarning);
+            return new UpdateModulesResult(Collections.emptySet(), null, skipped, Collections.emptyMap(), options.limitWarning);
         }
         String yamlScript = buildUpdateScript(updates, currentUpdates, ModuleManagementCommunityServiceImpl::startLevelOf,
-                settingsBean.getModuleStartLevel(), autostart, uninstallPrevious);
-        if (!dryRun) {
-            if (onStartup) {
+                settingsBean.getModuleStartLevel(), options.autostart, options.uninstallPrevious);
+        if (!options.dryRun) {
+            if (options.onStartup) {
                 // Save script in SettingsBean.var path /patches on disk for running upon startup
                 FileUtils.write(Path.of(settingsBean.getJahiaVarDiskPath(), "patches", "provisioning", getProvisioningFilenameWithDateAndExtension(CLUSTER_SYNCHRONIZED_YAML_SKIPPED, ".clusterSynchronized")).toFile(), yamlScript, StandardCharsets.UTF_8, false);
             } else {
@@ -421,7 +458,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             logger.info("Dry run mode enabled, not executing provisioning script:\n{}", yamlScript);
         }
 
-        return new UpdateModulesResult(updates, yamlScript, skipped, plan.dependencies.getUnchecked(), limitWarning);
+        return new UpdateModulesResult(updates, yamlScript, skipped, plan.dependencies.getUnchecked(), options.limitWarning);
     }
 
     @Override
@@ -437,10 +474,102 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
             logger.warn("Skipping the scheduled module updates: the store did not answer");
             return new UpdateModulesResult(Collections.emptySet(), null);
         }
-        UpdateModulesResult result = updateModules(true, false, null, true, true, false, false);
+        UpdateModulesResult result = securityUpdatesOnly ? installSecurityFixes()
+                : updateModules(true, false, null, true, true, false, false);
         logger.info("Scheduled module updates: {} update(s) sent to provisioning, {} skipped",
                 result.getModules().size(), result.getSkipped().size());
         return result;
+    }
+
+    /**
+     * Installs, for each module with known security issues, the lowest version that fixes them, within the limit. A
+     * module whose fix cannot be installed stays as it is: no other version is tried.
+     */
+    private UpdateModulesResult installSecurityFixes() throws IOException {
+        List<SecurityFix> fixes;
+        try {
+            fixes = readSecurityFixes();
+        } catch (SecurityFixesUnavailableException e) {
+            logger.warn("Skipping the scheduled security updates: {}", e.getMessage(), e.getCause());
+            return new UpdateModulesResult(Collections.emptySet(), null);
+        }
+        Map<String, String> downloadUrls = new TreeMap<>();
+        Map<String, String> skipped = new TreeMap<>();
+        for (SecurityFix fix : fixes) {
+            String update = sanitizeForLog(fix.getModuleName() + "/" + fix.getInstalledVersion() + " : " + fix.getFixedVersion());
+            String advisories = sanitizeForLog(String.join(", ", fix.getAdvisories()));
+            try {
+                downloadUrls.put(update, downloadUrlOf(fix));
+                logger.info("Security update {} fixes {}", update, advisories);
+            } catch (FixNotInstallableException e) {
+                logger.warn("Skipping the security update {}, which fixes {}: {}", update, advisories, e.getMessage());
+                skipped.put(update, e.getMessage());
+            }
+        }
+        if (downloadUrls.isEmpty()) {
+            return new UpdateModulesResult(Collections.emptySet(), null, skipped);
+        }
+        checkUpdateLimit(downloadUrls.size(), maxModulesToUpdate, false, false);
+        UpdateModulesResult result = installUpdates(downloadUrls.keySet(), downloadUrls, new UpdateOptions(false, true, true, false, null));
+        skipped.putAll(result.getSkipped());
+        return new UpdateModulesResult(result.getModules(), result.getYamlScript(), skipped, result.getUnchecked());
+    }
+
+    /** Test seam: the fixes come from another module. */
+    List<SecurityFix> readSecurityFixes() throws SecurityFixesUnavailableException {
+        return SecurityFixes.read(bundleContext);
+    }
+
+    /** Its message says why the fix cannot be installed on this server. */
+    private static final class FixNotInstallableException extends Exception {
+        private static final long serialVersionUID = 1L;
+
+        FixNotInstallableException(String message) {
+            super(message);
+        }
+    }
+
+    /** @return the download URL of the fixed version */
+    private String downloadUrlOf(SecurityFix fix) throws FixNotInstallableException {
+        String name = fix.getModuleName();
+        if (excludeModules.stream().anyMatch(pattern -> pattern.matcher(name + "/").matches())) {
+            throw new FixNotInstallableException("excludedModules lists the module");
+        }
+        Bundle active = Arrays.stream(bundleContext.getBundles())
+                .filter(bundle -> bundle.getState() == Bundle.ACTIVE && name.equals(bundle.getSymbolicName()))
+                .findFirst().orElseThrow(() -> new FixNotInstallableException("the module is not active"));
+        VersionScheme vs = new GenericVersionScheme();
+        try {
+            Version installed = vs.parseVersion(active.getVersion().toString());
+            Version fixed = vs.parseVersion(fix.getFixedVersion());
+            if (!installed.equals(vs.parseVersion(fix.getInstalledVersion()))) {
+                throw new FixNotInstallableException("the version " + installed + " is active, and the security report describes " + fix.getInstalledVersion());
+            }
+            StoreModuleEntry entry = storeEntry(active);
+            if (entry == null) {
+                throw new FixNotInstallableException("the store does not offer the module");
+            }
+            // The advisory can write 4.2 for the 4.2.0 of the store
+            String offered = null;
+            for (String version : entry.versions) {
+                if (fixed.equals(vs.parseVersion(version))) {
+                    offered = version;
+                }
+            }
+            if (offered == null) {
+                throw new FixNotInstallableException("the store does not offer " + fix.getFixedVersion());
+            }
+            String requiredVersion = entry.requiredVersions.get(offered);
+            if (!isCompatibleWithJahia(requiredVersion)) {
+                throw new FixNotInstallableException("it requires Jahia " + requiredVersion);
+            }
+            if (highestInstalledVersion(name, installed, vs).compareTo(fixed) >= 0) {
+                throw new FixNotInstallableException("a version as high is installed next to the active one");
+            }
+            return entry.downloadUrls.get(offered);
+        } catch (InvalidVersionSpecificationException e) {
+            throw new FixNotInstallableException("its versions cannot be compared: " + e.getMessage());
+        }
     }
 
     @Override
