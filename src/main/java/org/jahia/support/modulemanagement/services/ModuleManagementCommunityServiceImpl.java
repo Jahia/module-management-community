@@ -75,7 +75,6 @@ import javax.jcr.RepositoryException;
 import javax.jcr.query.Query;
 import java.io.*;
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -201,7 +200,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
         /** The administration page opens the link in the browser of an administrator: null unless it is an https URL. */
         private static String httpsLink(String url) {
-            return StringUtils.startsWithIgnoreCase(url, "https://") ? url : null;
+            return url != null && url.regionMatches(true, 0, "https://", 0, 8) ? url : null;
         }
     }
 
