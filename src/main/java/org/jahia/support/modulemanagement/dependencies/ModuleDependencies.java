@@ -148,9 +148,10 @@ public final class ModuleDependencies {
                 addDerivedCapabilities(symbolicName, version, attributes.getValue(ATTR_NAME_BUNDLE_NAME), capabilities);
                 addDerivedRequirements(attributes.getValue(ATTR_NAME_JAHIA_DEPENDS), requirements);
             }
-        } catch (InvalidSyntaxException | IllegalArgumentException e) {
+        } catch (InvalidSyntaxException | RuntimeException e) {
+            // The parsers of Jahia and Felix fail in their own ways, such as an ArrayIndexOutOfBoundsException on Jahia-Depends: =
             throw new IllegalArgumentException("Cannot read the module dependencies of " + symbolicName + " " + version
-                    + ": " + e.getMessage(), e);
+                    + ": " + e, e);
         }
         return new ModuleDependencies(symbolicName, version, capabilities, requirements);
     }

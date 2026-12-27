@@ -98,6 +98,11 @@ public class SecurityFixesTest {
     }
 
     @Test
+    public void stopsOnAReportThatCannotBeRead() {
+        assertUnavailable(serverWith(() -> null), "NullPointerException");
+    }
+
+    @Test
     public void stopsWhenTheApiIsNotTheOneOfThisModule() {
         assertUnavailable(serverWith(() -> {
             throw new NoSuchMethodError("getReport");

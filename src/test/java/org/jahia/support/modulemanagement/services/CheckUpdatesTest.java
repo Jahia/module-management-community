@@ -282,6 +282,18 @@ public class CheckUpdatesTest {
     }
 
     @Test
+    public void aCheckWithTheBundledIndexSaysThatTheStoreDoesNotAnswer() throws Exception {
+        service.storeJson = null;
+
+        assertFalse(service.refreshStoreIndex());
+        assertTrue(service.isStoreUnreachable());
+
+        service.listAvailableUpdates(true, null, false);
+        assertTrue("the updates come from the bundled index", service.isStoreUnreachable());
+        assertNotNull(service.getLastUpdateTime());
+    }
+
+    @Test
     public void aResultOfAnUnreachableStoreYoungerThanADayAnswersWithoutReadingTheStore() throws Exception {
         Instant checkedAt = CHECK_TIME;
         readOneModuleIndex();

@@ -8,6 +8,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
+import org.slf4j.Logger;
 
 import java.io.File;
 import java.io.IOException;
@@ -210,6 +211,23 @@ public class StoreCatalogueTest {
         } finally {
             Files.delete(script.toPath());
         }
+    }
+
+    @Test
+    public void aRefusedNameOrVersionStaysOnItsLineOfTheLog() throws Exception {
+        List<String> logged = new ArrayList<>();
+        field("logger").set(service, Proxy.newProxyInstance(Logger.class.getClassLoader(), new Class<?>[]{Logger.class},
+                (proxy, method, args) -> {
+                    if ("warn".equals(method.getName())) {
+                        logged.add(Arrays.deepToString(args));
+                    }
+                    return null;
+                }));
+
+        load(module("font\nawesome") + "," + module("tools", version("1.0\nERROR", MAVEN)));
+
+        assertEquals(1, logged.size());
+        assertTrue(logged.get(0), logged.get(0).endsWith("[fontawesome, tools/1.0ERROR]]]"));
     }
 
     private static String linked(String name, String remoteUrl, String icon) {
