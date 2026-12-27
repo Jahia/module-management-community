@@ -161,7 +161,7 @@ The list of these issues comes from the module [security-updates](https://github
 - `maxModulesToUpdate` counts the security updates alone.
 - It applies only to the scheduled updates: `updateOnModuleStartup` still installs every update.
 
-> The Jahia Store does not publish its security feed yet. Until it does, the job installs nothing, unless `security-updates` reads a feed of your own.
+`security-updates` reads the security feed of the Jahia Store by default. Without recent data from it, or from a feed of your own, the job installs nothing.
 
 `refreshModuleUpdatesInBackgroundCron` is another schedule: it only reads the store index, every day at 2 AM by default, and installs nothing. `updateOnModuleStartup` installs the updates without the limit each time the module starts, and at each change of this file, a new schedule included.
 
