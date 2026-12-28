@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.util.Objects;
 
 /**
  * Reads and saves the settings of the scheduled updates in the configuration file of the module, whose other settings
@@ -75,8 +76,8 @@ public class ScheduledUpdateSettings {
     }
 
     private static ScheduledUpdates toScheduledUpdates(PropertiesValues values) {
-        return new ScheduledUpdates(StringUtils.trimToEmpty(values.getProperty(CRON)),
+        return new ScheduledUpdates(StringUtils.defaultString(StringUtils.normalizeSpace(values.getProperty(CRON))),
                 Boolean.parseBoolean(values.getProperty(SECURITY_ONLY)),
-                Boolean.parseBoolean(StringUtils.defaultString(values.getProperty(UPDATE_ON_STARTUP), "true")));
+                Boolean.parseBoolean(Objects.requireNonNullElse(values.getProperty(UPDATE_ON_STARTUP), "true")));
     }
 }

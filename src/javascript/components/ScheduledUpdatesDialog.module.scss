@@ -54,3 +54,14 @@
     border-radius: var(--moon-radius);
     background: var(--moon-color-danger_plain20);
 }
+
+/* An empty region takes back the gap of the column. It is not hidden, as a screen reader misses a text added to a hidden region. */
+.warningRegion:empty {
+    margin-top: calc(-1 * var(--moon-spacing-medium));
+}
+
+/* The Banner puts its title and its text side by side, which cuts the text in a dialog. */
+.warningRegion .warning {
+    flex-direction: column;
+    align-items: flex-start;
+}

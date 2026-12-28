@@ -82,6 +82,10 @@ public class ScheduledUpdateSettingsTest {
         // A write restarts the service, which installs every update when updateOnModuleStartup is true
         settings.save(null, false, "root");
         assertEquals(0, writes);
+
+        stored.put("updateModulesInBackgroundCron", "0 0  3 ? * SUN");
+        settings.save("0 0  3 ? * SUN", false, "root");
+        assertEquals("an expression with two spaces in the file", 0, writes);
     }
 
     @Test

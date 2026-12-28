@@ -111,6 +111,12 @@ describe('Module Management Community — dialog of the scheduled updates', () =
         byId('save').click();
         cy.focused().should('have.value', '0 0 4 * * MON');
         byId('dialog').should('be.visible');
+
+        // Quartz accepts this one, then looks for its next date without end: the server must still answer
+        cronInput().clear();
+        cronInput().type('0 0 4 0W * ?');
+        byId('cron-error').should('have.text', 'This is not a valid cron expression');
+
         byId('cancel').click();
         byId('dialog').should('not.exist');
         waitForCrons([everyMonday]);
@@ -119,7 +125,12 @@ describe('Module Management Community — dialog of the scheduled updates', () =
     it('warns about major updates, and about security updates without the module security-updates', () => {
         configure(everyMonday, false);
         visitAndOpen();
-        byId('warning-allUpdates').should('be.visible');
+        byId('warning-allUpdates').scrollIntoView();
+        byId('warning-allUpdates').should('be.visible').and(warning => {
+            expect(warning[0].scrollWidth, 'width of the text').to.be.at.most(warning[0].clientWidth);
+            expect(warning[0].scrollHeight, 'height of the text').to.be.at.most(warning[0].clientHeight);
+        });
+        byId('warning-allUpdates').parent().should('have.attr', 'role', 'status');
         byId('warning-securityMissing').should('not.exist');
         byId('warning-startup').should('not.exist');
 
@@ -150,6 +161,8 @@ describe('Module Management Community — dialog of the scheduled updates', () =
         cronInput().should('have.attr', 'aria-describedby').then(ids => {
             cy.get(`[id="${String(ids).split(' ')[0]}"]`).should('contain.text', 'The time zone is that of the server');
         });
+        // The form takes the focus from the loading state that it replaces
+        cy.focused().should('have.attr', 'data-testid', 'scheduled-updates-enabled');
         cy.focused().type('{esc}');
         byId('dialog').should('not.exist');
         cy.focused().should('have.attr', 'data-testid', 'more-actions-btn');
@@ -157,14 +170,21 @@ describe('Module Management Community — dialog of the scheduled updates', () =
 
     it('answers an error to a user who is not an administrator, and saves nothing', () => {
         createUser(user.username, user.password);
-        cy.request({
-            method: 'POST',
-            url: '/modules/graphql',
-            auth: {user: user.username, pass: user.password},
-            headers: {Origin: new URL(Cypress.config('baseUrl')).origin},
-            body: {query: `mutation { admin { modulesManagement { saveScheduledUpdates(cron: "${everySunday}", securityOnly: false) { cron } } } }`}
-        }).its('body').then(body => {
-            expect(body.errors, 'GraphQL errors').to.not.be.empty;
+        const queries = [
+            `mutation { admin { modulesManagement { saveScheduledUpdates(cron: "${everySunday}", securityOnly: false) { cron } } } }`,
+            '{ admin { modulesManagement { scheduledUpdates { cron } } } }',
+            `{ admin { modulesManagement { schedulePreview(cron: "${everySunday}") { nextRuns } } } }`
+        ];
+        queries.forEach(query => {
+            cy.request({
+                method: 'POST',
+                url: '/modules/graphql',
+                auth: {user: user.username, pass: user.password},
+                headers: {Origin: new URL(Cypress.config('baseUrl')).origin},
+                body: {query}
+            }).its('body').then(body => {
+                expect(body.errors.map(error => error.errorType), `errors of ${query}`).to.deep.equal(['GqlAccessDeniedException']);
+            });
         });
         readCrons().should('deep.equal', []);
         deleteUser(user.username);

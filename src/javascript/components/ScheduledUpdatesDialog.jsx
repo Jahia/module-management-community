@@ -55,15 +55,19 @@ const useSchedulePreview = (cron, isSkipped) => {
         fetchPolicy: 'no-cache'
     });
     const isChecking = !isSkipped && (loading || checkedCron !== cron);
-    const preview = isChecking || isSkipped ? undefined : data?.admin?.modulesManagement?.schedulePreview;
-    const checkError = error ? t('label.scheduledUpdates.checkError') : '';
-    return {isChecking, nextRuns: preview?.nextRuns || [], refusal: preview?.error || (isChecking || isSkipped ? '' : checkError)};
+    if (isChecking || isSkipped) {
+        return {isChecking, nextRuns: [], refusal: '', message: ''};
+    }
+
+    const {nextRuns = [], error: refusal} = data?.admin?.modulesManagement?.schedulePreview || {};
+    // A check that failed refuses nothing: the server checks the expression again on save
+    return {isChecking, nextRuns, refusal: refusal || '', message: refusal || (error ? t('label.scheduledUpdates.checkError') : '')};
 };
 
 const CronField = ({cron, timeZone, preview, inputRef, onChange}) => {
     const {t} = useTranslation('module-management-community');
     const uid = useId();
-    const {isChecking, nextRuns, refusal} = preview;
+    const {isChecking, nextRuns, refusal, message} = preview;
     return (
         <div className={styles.schedule}>
             <div role="group" aria-label={t('label.scheduledUpdates.presets')} className={styles.presets}>
@@ -94,7 +98,7 @@ const CronField = ({cron, timeZone, preview, inputRef, onChange}) => {
                     {t('label.scheduledUpdates.cronHelp', {timeZone, interpolation: {escapeValue: false}})}
                 </Typography>
                 {/* A11y 4.1.3: both regions stay in the page, so a screen reader reads each change */}
-                <div role="alert" id={`${uid}-error`} className={styles.fieldError} data-testid="scheduled-updates-cron-error">{refusal}</div>
+                <div role="alert" id={`${uid}-error`} className={styles.fieldError} data-testid="scheduled-updates-cron-error">{message}</div>
             </div>
             <div role="status" className={styles.runs} data-testid="scheduled-updates-next-runs">
                 {isChecking && <Typography variant="body">{t('label.scheduledUpdates.checking')}</Typography>}
@@ -117,7 +121,8 @@ CronField.propTypes = {
     preview: PropTypes.shape({
         isChecking: PropTypes.bool.isRequired,
         nextRuns: PropTypes.arrayOf(PropTypes.string).isRequired,
-        refusal: PropTypes.string.isRequired
+        refusal: PropTypes.string.isRequired,
+        message: PropTypes.string.isRequired
     }).isRequired,
     inputRef: PropTypes.object.isRequired,
     onChange: PropTypes.func.isRequired
@@ -146,31 +151,42 @@ SwitchOption.propTypes = {
     onChange: PropTypes.func.isRequired
 };
 
-/** What the choices of the form do that the user may not expect. */
-const Warnings = ({isEnabled, securityOnly, settings}) => {
+/** What the choice does that the user may not expect. A11y 4.1.3: the region stays, so a screen reader reads a warning that appears. */
+const Warning = ({id, name}) => {
     const {t} = useTranslation('module-management-community');
-    const warnings = [
-        {key: 'allUpdates', isShown: isEnabled && !securityOnly},
-        {key: 'securityMissing', isShown: isEnabled && securityOnly && !settings.securityUpdatesRunning},
-        {key: 'startup', isShown: settings.updateOnModuleStartup}
-    ];
-    return warnings.filter(({isShown}) => isShown).map(({key}) => (
-        <Banner key={key} variant="warning" title={t(`label.scheduledUpdates.${key}Title`)} data-testid={`scheduled-updates-warning-${key}`}>
-            {t(`label.scheduledUpdates.${key}Message`)}
-        </Banner>
-    ));
+    return (
+        <div id={id} role="status" className={styles.warningRegion}>
+            {name && (
+                <Banner variant="warning"
+                        className={styles.warning}
+                        title={t(`label.scheduledUpdates.${name}Title`)}
+                        data-testid={`scheduled-updates-warning-${name}`}
+                >
+                    <Typography variant="body">{t(`label.scheduledUpdates.${name}Message`)}</Typography>
+                </Banner>
+            )}
+        </div>
+    );
 };
 
-Warnings.propTypes = {
-    isEnabled: PropTypes.bool.isRequired,
-    securityOnly: PropTypes.bool.isRequired,
-    settings: PropTypes.shape({
-        securityUpdatesRunning: PropTypes.bool,
-        updateOnModuleStartup: PropTypes.bool
-    }).isRequired
+Warning.propTypes = {
+    id: PropTypes.string.isRequired,
+    name: PropTypes.string
 };
 
-const ScheduledUpdatesForm = ({settings, onClose}) => {
+const scheduleWarning = (isEnabled, securityOnly, settings) => {
+    if (!isEnabled) {
+        return undefined;
+    }
+
+    if (!securityOnly) {
+        return 'allUpdates';
+    }
+
+    return settings.securityUpdatesRunning ? undefined : 'securityMissing';
+};
+
+const ScheduledUpdatesForm = ({settings, isSaving, onSavingChange, onClose}) => {
     const {t} = useTranslation('module-management-community');
     const {notify} = useNotifications();
     const announce = useAnnounce();
@@ -178,9 +194,24 @@ const ScheduledUpdatesForm = ({settings, onClose}) => {
     const [cron, setCron] = useState(settings.cron || PRESETS[0].cron);
     const [securityOnly, setSecurityOnly] = useState(settings.securityOnly);
     const [saveError, setSaveError] = useState('');
-    const [save, {loading: isSaving}] = useMutation(SAVE_MUTATION);
+    const [save] = useMutation(SAVE_MUTATION);
+    const uid = useId();
+    const bodyRef = useRef(null);
     const inputRef = useRef(null);
     const preview = useSchedulePreview(cron, !isEnabled);
+
+    const savedMessage = () => {
+        if (!isEnabled) {
+            return t('label.scheduledUpdates.savedOff');
+        }
+
+        return preview.nextRuns.length > 0 ?
+            t('label.scheduledUpdates.savedOn', {date: formatRun(preview.nextRuns[0]), interpolation: {escapeValue: false}}) :
+            t('label.scheduledUpdates.saved');
+    };
+
+    // A11y 2.4.3: the form replaces the loading state, whose focused button goes away
+    useEffect(() => focusLater(() => bodyRef.current?.querySelector('input')), []);
 
     const handleSave = async () => {
         if (isSaving) {
@@ -193,36 +224,39 @@ const ScheduledUpdatesForm = ({settings, onClose}) => {
         }
 
         setSaveError('');
+        onSavingChange(true);
         try {
             await save({variables: {cron: isEnabled ? cron : '', securityOnly}});
-            const message = isEnabled && preview.nextRuns.length > 0 ?
-                t('label.scheduledUpdates.savedOn', {date: formatRun(preview.nextRuns[0]), interpolation: {escapeValue: false}}) :
-                t('label.scheduledUpdates.savedOff');
+            const message = savedMessage();
             notify(message, ['closeButton', 'closeAfter5s']);
             announce(message);
             onClose();
         } catch (e) {
             console.error('Error saving the scheduled updates:', e);
             setSaveError(t('label.scheduledUpdates.saveError', {reason: reasonOf(e), interpolation: {escapeValue: false}}));
+        } finally {
+            onSavingChange(false);
         }
     };
 
     return (
         <>
-            <ModalBody className={styles.body}>
+            <ModalBody ref={bodyRef} className={styles.body}>
+                <Warning id={`${uid}-startup`} name={settings.updateOnModuleStartup ? 'startup' : undefined}/>
                 <div role="alert" className={saveError ? styles.error : undefined} data-testid="scheduled-updates-save-error">{saveError}</div>
                 <SwitchOption name="enabled" isChecked={isEnabled} onChange={setIsEnabled}/>
                 {isEnabled && <CronField cron={cron} timeZone={settings.timeZone} preview={preview} inputRef={inputRef} onChange={setCron}/>}
                 <Separator spacing="none"/>
                 <SwitchOption name="securityOnly" isChecked={securityOnly} onChange={setSecurityOnly}/>
-                <Warnings isEnabled={isEnabled} securityOnly={securityOnly} settings={settings}/>
+                <Warning id={`${uid}-warning`} name={scheduleWarning(isEnabled, securityOnly, settings)}/>
             </ModalBody>
             <ModalFooter>
-                <Button variant="ghost" size="big" label={t('label.cancel')} data-testid="scheduled-updates-cancel" onClick={onClose}/>
+                <Button variant="ghost" size="big" label={t('label.cancel')} isDisabled={isSaving} data-testid="scheduled-updates-cancel" onClick={onClose}/>
                 <Button variant="default"
                         size="big"
                         color="accent"
                         label={isSaving ? t('label.scheduledUpdates.saving') : t('label.scheduledUpdates.save')}
+                        aria-describedby={`${uid}-startup ${uid}-warning`}
                         aria-disabled={isSaving || preview.isChecking || undefined}
                         data-testid="scheduled-updates-save"
                         onClick={preview.isChecking ? undefined : handleSave}/>
@@ -239,6 +273,8 @@ ScheduledUpdatesForm.propTypes = {
         securityUpdatesRunning: PropTypes.bool,
         updateOnModuleStartup: PropTypes.bool
     }).isRequired,
+    isSaving: PropTypes.bool.isRequired,
+    onSavingChange: PropTypes.func.isRequired,
     onClose: PropTypes.func.isRequired
 };
 
@@ -247,6 +283,7 @@ export const ScheduledUpdatesDialog = ({isOpen, onClose}) => {
     const {t} = useTranslation('module-management-community');
     // Read again at each opening: another administrator, or an edit of the file, can change them
     const {data, error, loading} = useQuery(SCHEDULED_UPDATES_QUERY, {skip: !isOpen, fetchPolicy: 'no-cache'});
+    const [isSaving, setIsSaving] = useState(false);
     const settings = loading ? undefined : data?.admin?.modulesManagement?.scheduledUpdates;
 
     return (
@@ -254,13 +291,13 @@ export const ScheduledUpdatesDialog = ({isOpen, onClose}) => {
                size="medium"
                aria-labelledby={TITLE_ID}
                data-testid="scheduled-updates-dialog"
-               onOpenChange={open => !open && onClose()}
+               onOpenChange={open => !open && !isSaving && onClose()}
         >
             <>
                 <ModalHeader id={TITLE_ID} title={t('label.scheduledUpdates.title')}>
                     {t('label.scheduledUpdates.subtitle')}
                 </ModalHeader>
-                {settings ? <ScheduledUpdatesForm settings={settings} onClose={onClose}/> : (
+                {settings ? <ScheduledUpdatesForm settings={settings} isSaving={isSaving} onSavingChange={setIsSaving} onClose={onClose}/> : (
                     <>
                         <ModalBody className={styles.body}>
                             <div role="alert" className={error ? styles.error : undefined}>

@@ -58,6 +58,12 @@ public class UpdateScheduleTest {
     }
 
     @Test
+    public void showsNoJavaExceptionToTheUser() {
+        IllegalArgumentException refusal = assertThrows(IllegalArgumentException.class, () -> UpdateSchedule.parse("x"));
+        assertEquals("This is not a valid cron expression", refusal.getMessage());
+    }
+
+    @Test
     public void refusesAScheduleWithNoDateToCome() {
         assertRefused("0 0 3 1 1 ? 2020", "no date to come");
     }
@@ -68,6 +74,19 @@ public class UpdateScheduleTest {
                 "0 0 3 ? * SUN\\", "0 0 3 ? * SUN\u2028x"}) {
             assertRefused(cron + "x", "not a valid cron expression");
         }
+    }
+
+    /** Quartz accepts these, then looks for their next date without end. */
+    @Test(timeout = 5000)
+    public void refusesTheWeekdayNearestToDayZero() {
+        for (String day : new String[]{"0W", "00W", "0w", "1,0W", "0W,1"}) {
+            assertRefused("0 0 3 " + day + " * ?", "not a valid cron expression");
+        }
+    }
+
+    @Test
+    public void acceptsTheWeekdayNearestToAnotherDay() {
+        assertEquals("0 0 3 10W * ?", UpdateSchedule.parse("0 0 3 10W * ?").getCron());
     }
 
     @Test

@@ -19,7 +19,9 @@ public final class UpdateSchedule {
 
     private static final String INVALID = "This is not a valid cron expression";
     /** The characters of a cron expression: the value goes to a configuration file, where a line break adds a setting. */
-    private static final Pattern CRON_CHARACTERS = Pattern.compile("[0-9A-Za-z*?/,#\\- ]{1,200}");
+    private static final Pattern CRON_CHARACTERS = Pattern.compile("[0-9A-Za-z*?/,#\\- \t]{1,200}");
+    /** The weekday nearest to day 0: Quartz accepts it, then looks for its next date without end. */
+    private static final Pattern NEAREST_TO_DAY_ZERO = Pattern.compile("(?<![0-9])0+W", Pattern.CASE_INSENSITIVE);
 
     private final String cron;
     private final CronExpression expression;
@@ -34,7 +36,7 @@ public final class UpdateSchedule {
      */
     public static UpdateSchedule parse(String cron) {
         String text = StringUtils.defaultString(cron);
-        if (StringUtils.isBlank(text) || !CRON_CHARACTERS.matcher(text).matches()) {
+        if (StringUtils.isBlank(text) || !CRON_CHARACTERS.matcher(text).matches() || NEAREST_TO_DAY_ZERO.matcher(text).find()) {
             throw new IllegalArgumentException(INVALID);
         }
         UpdateSchedule schedule = parseCron(StringUtils.normalizeSpace(text));
@@ -48,7 +50,9 @@ public final class UpdateSchedule {
         try {
             return new UpdateSchedule(cron, new CronExpression(cron));
         } catch (ParseException e) {
-            throw new IllegalArgumentException(INVALID + ": " + e.getMessage(), e);
+            // With this text, the rest of the message is a Java exception, which says nothing to the user
+            boolean isUnclear = StringUtils.startsWith(e.getMessage(), "Illegal cron expression format");
+            throw new IllegalArgumentException(isUnclear ? INVALID : INVALID + ": " + e.getMessage(), e);
         }
     }
 

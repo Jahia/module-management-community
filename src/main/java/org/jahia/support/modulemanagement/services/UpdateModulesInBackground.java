@@ -7,6 +7,7 @@ import org.jahia.services.scheduler.BackgroundJob;
 import org.jahia.services.scheduler.SchedulerService;
 import org.jahia.support.modulemanagement.ModuleManagementCommunityService;
 import org.jahia.support.modulemanagement.config.ModuleManagementCommunityConfig;
+import org.jahia.support.modulemanagement.schedule.UpdateSchedule;
 import org.osgi.service.component.annotations.Activate;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
@@ -21,7 +22,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.text.ParseException;
-import java.util.Date;
 
 /**
  * Installs the available updates of the Jahia modules on the schedule of {@code updateModulesInBackgroundCron}, which
@@ -71,13 +71,9 @@ public class UpdateModulesInBackground extends BackgroundJob {
         }
         CronTrigger trigger;
         try {
-            trigger = new CronTrigger("UpdateModulesInBackgroundTrigger", GROUP, cron.trim());
-        } catch (ParseException e) {
-            logger.error("Scheduled module updates are disabled: updateModulesInBackgroundCron is not a valid cron expression: {}", cron, e);
-            return;
-        }
-        if (trigger.getFireTimeAfter(new Date()) == null) {
-            logger.error("Scheduled module updates are disabled: updateModulesInBackgroundCron gives no date to come: {}", cron);
+            trigger = new CronTrigger("UpdateModulesInBackgroundTrigger", GROUP, UpdateSchedule.parse(cron).getCron());
+        } catch (IllegalArgumentException | ParseException e) {
+            logger.error("Scheduled module updates are disabled, the value of updateModulesInBackgroundCron is refused: {}", cron, e);
             return;
         }
         JobDetail job = createJob();

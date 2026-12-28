@@ -603,6 +603,7 @@
       "startupMessage": "The setting updateOnModuleStartup is true: each change of the configuration installs all the available updates at once, without the update limit. Set it to false in the configuration file first to avoid this.",
       "save": "Save",
       "saving": "Saving…",
+      "saved": "Scheduled updates are saved",
       "savedOn": "Scheduled updates are saved. Next run: {{date}}",
       "savedOff": "Scheduled updates are turned off",
       "saveError": "The settings could not be saved: {{reason}}"
