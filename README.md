@@ -128,7 +128,9 @@ A server that checks no update shows no summary, because no check found that eve
 
 ## Scheduled updates
 
-The module can install the available updates of the Jahia modules on a schedule. This is off by default. To turn it on, set a [Quartz cron expression](https://www.quartz-scheduler.org/documentation/quartz-1.8.6/tutorials/crontrigger.html) in `karaf/etc/org.jahia.support.modulemanagement.services.ModuleManagementCommunityService.cfg`:
+The module can install the available updates of the Jahia modules on a schedule. This is off by default. To turn it on, open the ⋮ menu of the Modules screen and choose **Scheduled updates…**. The dialog has two examples of schedules and a field for any other [Quartz cron expression](https://www.quartz-scheduler.org/documentation/quartz-1.8.6/tutorials/crontrigger.html). It shows the next three runs, in the time zone of the server, and refuses an expression that is not valid. A user needs the `admin` permission on the server to save.
+
+The dialog saves the settings in `karaf/etc/org.jahia.support.modulemanagement.services.ModuleManagementCommunityService.cfg`, and keeps the comments and the other settings of the file. You can also edit the file:
 
 ```properties
 # Every Sunday at 3 AM, in the time zone of the server
@@ -146,7 +148,7 @@ Each run reads the store index again, then updates the modules as `updateModules
 
 ### Security updates only
 
-To install only the updates that fix known security issues, also set:
+To install only the updates that fix known security issues, turn on **Security updates only** in the dialog, or set:
 
 ```properties
 updateModulesInBackgroundSecurityOnly = true
@@ -163,7 +165,7 @@ The list of these issues comes from the module [security-updates](https://github
 
 `security-updates` reads the security feed of the Jahia Store by default. Without recent data from it, or from a feed of your own, the job installs nothing.
 
-`refreshModuleUpdatesInBackgroundCron` is another schedule: it only reads the store index, every day at 2 AM by default, and installs nothing. `updateOnModuleStartup` installs the updates without the limit each time the module starts, and at each change of this file, a new schedule included.
+`refreshModuleUpdatesInBackgroundCron` is another schedule: it only reads the store index, every day at 2 AM by default, and installs nothing. `updateOnModuleStartup` installs the updates without the limit each time the module starts, and at each change of this file, a new schedule included. The dialog warns about it when it is on.
 
 ## GraphQL API
 
@@ -194,6 +196,12 @@ The module provides a comprehensive GraphQL API under `admin.modulesManagement` 
 - **`canForceUpdateAll(): Boolean`**
   - Returns true when the current user can pass `forceUpdateAll`: a super administrator, that is root or a member of the server group `administrators`
 
+- **`scheduledUpdates(): ScheduledModuleUpdates`**
+  - Returns the settings of the scheduled updates: `cron` (empty when no update is scheduled), `securityOnly`, `timeZone` (that of the server), `securityUpdatesRunning` (whether the module `security-updates` 1.3.0 or later runs) and `updateOnModuleStartup`
+
+- **`schedulePreview(cron: String!): ModuleUpdateSchedulePreview`**
+  - Checks a cron expression without saving it: `nextRuns` has its next three runs, and `error` says why it is refused
+
 - **`clustered(): Boolean`**
   - Returns true if the Jahia instance is clustered (Karaf Cellar enabled)
 
@@ -222,6 +230,10 @@ The module provides a comprehensive GraphQL API under `admin.modulesManagement` 
   - `forceUpdateAll` (default: false) — updates more modules than `maxModulesToUpdate`; only a super administrator (root, or a member of the server group `administrators`) can pass it, another user gets an error. The Karaf command `jahia:module-community-update --force` follows the same rule for the user logged in through SSH, and refuses `--force` in a shell that does not give its user, such as a provisioning `karafCommand`
   - `filters` — regex patterns to filter by module name
   - Returns `limitWarning` (String) — set when a dry run found more modules to update than `maxModulesToUpdate`
+
+**Scheduled Updates:**
+- **`saveScheduledUpdates(cron: String!, securityOnly: Boolean!): ScheduledModuleUpdates`**
+  - Saves the settings `updateModulesInBackgroundCron` and `updateModulesInBackgroundSecurityOnly`; an empty `cron` turns the schedule off. Answers an error for an expression that is not valid, and in read-only mode
 
 **Per-Bundle Operations:**
 - **`bundle(bundleId: Long)`** returns a mutation object with:
