@@ -7,6 +7,7 @@ import {ActionMenuItem, CheckMenuItem} from './menu/MenuItems';
 import {AccessibleMenu, MenuGroup} from './menu/AccessibleMenu';
 import {isNonDefault, UpdateOptionsPopover} from './UpdateOptionsPopover';
 import {ForceUpdateAllDialog} from './ForceUpdateAllDialog';
+import {ScheduledUpdatesDialog} from './ScheduledUpdatesDialog';
 import styles from './ModuleManagementCommunityApp.module.scss';
 import menuStyles from './menu/menus.module.scss';
 import {useMenuButton, useReturnFocus} from '../hooks/useMenuButton';
@@ -158,6 +159,8 @@ export const ModulesActionBar = ({
     const optionsFocus = useReturnFocus(menu.getButton);
     const [isForceOpen, setIsForceOpen] = useState(false);
     const forceFocus = useReturnFocus(menu.getButton);
+    const [isScheduleOpen, setIsScheduleOpen] = useState(false);
+    const scheduleFocus = useReturnFocus(menu.getButton);
     const lastUpdateId = useId();
 
     // Each menu action closes the menu, which gives focus back to the ⋮ button, before it runs.
@@ -175,6 +178,16 @@ export const ModulesActionBar = ({
     const closeOptions = () => {
         setIsOptionsOpen(false);
         optionsFocus.restore();
+    };
+
+    const openSchedule = () => {
+        scheduleFocus.remember();
+        setIsScheduleOpen(true);
+    };
+
+    const closeSchedule = () => {
+        setIsScheduleOpen(false);
+        scheduleFocus.restore();
     };
 
     const openForce = () => {
@@ -279,6 +292,10 @@ export const ModulesActionBar = ({
                                    tabIndex={-1}
                                    data-testid="auto-refresh-toggle"
                                    onToggle={() => onPreferencesChange({...preferences, autoRefresh: !preferences.autoRefresh})}/>
+                    <ActionMenuItem label={t('label.scheduledUpdates.menuItem')}
+                                    tabIndex={-1}
+                                    data-testid="scheduled-updates-btn"
+                                    onClick={fromMenu(openSchedule)}/>
                 </MenuGroup>
                 <MenuGroup title={t('label.menu.section.modules')}>
                     <ActionMenuItem label={t('label.export.snapshot')}
@@ -311,6 +328,7 @@ export const ModulesActionBar = ({
                                   isOpen={isOptionsOpen}
                                   onPreferencesChange={onPreferencesChange}
                                   onClose={closeOptions}/>
+            <ScheduledUpdatesDialog isOpen={isScheduleOpen} onClose={closeSchedule}/>
             {updateLimit?.canForce && (
                 <ForceUpdateAllDialog isOpen={isForceOpen}
                                       count={updateLimit.count}

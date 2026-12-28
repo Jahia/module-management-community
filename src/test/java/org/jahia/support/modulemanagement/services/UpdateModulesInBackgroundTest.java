@@ -79,10 +79,10 @@ public class UpdateModulesInBackgroundTest {
         }
     }
 
-    @Test
+    @Test(timeout = 10000)
     public void anInvalidCronExpressionLeavesNoJob() throws SchedulerException {
-        // The second one is valid, but the 30th of February never comes
-        for (String invalid : new String[]{"every sunday", "0 0 0 30 2 ?"}) {
+        // The second one is valid, but the 30th of February never comes; Quartz looks for the date of the third one without end
+        for (String invalid : new String[]{"every sunday", "0 0 0 30 2 ?", "0 0 0 0W * ?"}) {
             jobs.put(LEFTOVER, SUNDAY_AT_3);
             jobNamed("new").reschedule(scheduler, invalid);
             assertTrue(jobs.isEmpty());

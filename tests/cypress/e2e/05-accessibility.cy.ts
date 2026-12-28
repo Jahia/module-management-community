@@ -771,6 +771,8 @@ describe('Module Management Community — keyboard and screen reader', () => {
         });
 
         it('Install from store, opened from the keyboard, focuses its first control; an install moves focus to Close', () => {
+            // The browser shows nothing else while it draws the rows, which is long on a busy server
+            cy.get('[data-testid="row-actions-menu-btn"]', {timeout: 30000}).should('have.length.greaterThan', 0);
             // The catalogue and the installation are answered here, so nothing is installed
             stubModulesManagementFields({
                 storeModules: [{symbolicName: 'cypress-store-module', title: 'Cypress store module', icon: null, latestVersion: '1.0.0', storeUrl: 'https://store.jahia.com'}],
@@ -782,7 +784,7 @@ describe('Module Management Community — keyboard and screen reader', () => {
             cy.wait('@storeModules');
             focusIsOnFirstControl('install-from-store-dialog');
 
-            cy.contains('[data-testid="install-from-store-dialog"] label', 'Cypress store module').click();
+            cy.contains('[data-testid="install-from-store-dialog"] label', 'Cypress store module', {timeout: 15000}).click();
             cy.contains('[data-testid="install-from-store-dialog"] button', 'Install selected (1)').focus();
             activateFocusedButton();
             cy.wait('@installStoreModules');

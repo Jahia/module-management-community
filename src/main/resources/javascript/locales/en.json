@@ -577,6 +577,36 @@
         "success": "Success",
         "warning": "Warning"
       }
+    },
+    "scheduledUpdates": {
+      "menuItem": "Scheduled updates…",
+      "title": "Scheduled updates",
+      "subtitle": "Install the available updates of the Jahia modules on their own, on this server. These settings apply to every user.",
+      "loadError": "The settings could not be loaded: {{reason}}",
+      "enabled": "Install updates on a schedule",
+      "enabledDesc": "A run installs nothing when it finds more updates than the update limit, or when the store does not answer.",
+      "presets": "Examples of schedules",
+      "presetWeekly": "Every Sunday at 3:00",
+      "presetDaily": "Every day at 3:00",
+      "cron": "Cron expression",
+      "cronHelp": "A Quartz expression: seconds, minutes, hours, day of month, month, day of week. The time zone is that of the server, {{timeZone}}.",
+      "nextRuns": "Next runs:",
+      "checking": "Checking the expression…",
+      "checkError": "The expression could not be checked",
+      "securityOnly": "Security updates only",
+      "securityOnlyDesc": "Install only the modules with known security issues, each in the lowest version that fixes them.",
+      "allUpdatesTitle": "Every kind of update is installed",
+      "allUpdatesMessage": "Major updates are included, and they can break a site. To update a module by hand, add it to excludedModules in the configuration file.",
+      "securityMissingTitle": "The module security-updates is not running",
+      "securityMissingMessage": "Without security-updates 1.3.0 or later, a run installs nothing. Install it from the store.",
+      "startupTitle": "Saving a change installs every update now",
+      "startupMessage": "The setting updateOnModuleStartup is true: each change of the configuration installs all the available updates at once, without the update limit. Set it to false in the configuration file first to avoid this.",
+      "save": "Save",
+      "saving": "Saving…",
+      "saved": "Scheduled updates are saved",
+      "savedOn": "Scheduled updates are saved. Next run: {{date}}",
+      "savedOff": "Scheduled updates are turned off",
+      "saveError": "The settings could not be saved: {{reason}}"
     }
   },
   "help": {
