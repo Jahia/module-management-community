@@ -89,7 +89,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.ToIntFunction;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -284,7 +286,11 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     private final UpdateDependencyCheck dependencyCheck = new UpdateDependencyCheck(
             url -> ModuleDependencies.fromManifest(StoreIndexHttpFetcher.fetchManifest(url)));
     private BundleContext bundleContext;
+    /** What follows an entry of excludedModules in a bundle key: a dot and the rest of a name, or the version. */
+    private static final String EXCLUDED_MODULE_SUFFIX = "([./].*)?";
     private Set<Pattern> excludeModules;
+    /** The entries of excludedModules that are not valid patterns; a test sets its own. */
+    List<String> invalidExcludedModules = Collections.emptyList();
     private int maxModulesToUpdate;
     /** False when the cron expression of the scheduled updates is empty; a test sets its own. */
     boolean scheduledUpdatesEnabled;
@@ -301,6 +307,10 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         // Read before the return of the read-only mode: a job can run once that mode ends, with no new activation
         logger.info("Excluded modules: {}", config.excludedModules());
         excludeModules = excludedModulePatterns(config.excludedModules());
+        invalidExcludedModules = entriesWithInvalidPattern(config.excludedModules());
+        if (!invalidExcludedModules.isEmpty()) {
+            logger.error("excludedModules has entries that are not valid patterns: {}. Until they are corrected, no scheduled update runs and updateOnModuleStartup prepares none", invalidExcludedModules);
+        }
         maxModulesToUpdate = config.maxModulesToUpdate();
         scheduledUpdatesEnabled = StringUtils.isNotBlank(config.updateModulesInBackgroundCron());
         securityUpdatesOnly = config.updateModulesInBackgroundSecurityOnly();
@@ -312,7 +322,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
 
         configureStoreIndexRefresh(config.refreshModuleUpdatesInBackgroundCron());
         if (settingsBean.isProcessingServer()) {
-            loadStoreIndexOnStartup(config.updateOnModuleStartup());
+            loadStoreIndexOnStartup(updatesOnStartup(config.updateOnModuleStartup()));
         }
     }
 
@@ -372,11 +382,42 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
      * @param excludedModules the entries, separated by commas, or null
      */
     static Set<Pattern> excludedModulePatterns(@Nullable String excludedModules) {
+        return excludedModuleEntries(excludedModules)
+                .filter(entry -> !isInvalidPattern(entry))
+                .map(entry -> Pattern.compile(entry + EXCLUDED_MODULE_SUFFIX))
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     * The entries that are not valid patterns. Such an entry excludes nothing, so the module that it was meant to
+     * protect is not known: no update may run on its own.
+     *
+     * @param excludedModules the entries, separated by commas, or null
+     */
+    static List<String> entriesWithInvalidPattern(@Nullable String excludedModules) {
+        return excludedModuleEntries(excludedModules)
+                .filter(ModuleManagementCommunityServiceImpl::isInvalidPattern)
+                .collect(Collectors.toList());
+    }
+
+    private static Stream<String> excludedModuleEntries(@Nullable String excludedModules) {
         return Arrays.stream(StringUtils.defaultString(excludedModules).split(","))
                 .map(String::trim)
-                .filter(StringUtils::isNotEmpty)
-                .map(excludedModule -> Pattern.compile(excludedModule + "([./].*)?"))
-                .collect(Collectors.toSet());
+                .filter(StringUtils::isNotEmpty);
+    }
+
+    private static boolean isInvalidPattern(String entry) {
+        try {
+            Pattern.compile(entry + EXCLUDED_MODULE_SUFFIX);
+            return false;
+        } catch (PatternSyntaxException e) {
+            return true;
+        }
+    }
+
+    /** False when the setting is off, and when an entry of excludedModules is not valid. */
+    boolean updatesOnStartup(boolean updateOnModuleStartup) {
+        return updateOnModuleStartup && invalidExcludedModules.isEmpty();
     }
 
     /**
@@ -483,6 +524,9 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         if (refusal != null) {
             logger.warn("Skipping the scheduled module updates: {}", refusal);
             return new UpdateModulesResult(Collections.emptySet(), null);
+        }
+        if (!invalidExcludedModules.isEmpty()) {
+            throw new DataFetchingException("No scheduled update runs until these entries of excludedModules are corrected, as they are not valid patterns: " + invalidExcludedModules);
         }
         // Nobody watches this update: it does not install from the index of an earlier read, nor from the bundled one
         if (!refreshStoreIndex()) {

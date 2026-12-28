@@ -13,6 +13,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -117,6 +118,29 @@ public class ScheduledUpdateTest {
         } catch (DataFetchingException refusal) {
             assertTrue(refusal.getMessage().contains("more than the limit"));
         }
+    }
+
+    @Test
+    public void anInvalidExcludedModuleFailsTheJobAndInstallsNothing() throws Exception {
+        // The module that the administrator wanted to protect is not known
+        service.invalidExcludedModules = List.of("*jcontent");
+        try {
+            service.updateModulesOnSchedule();
+            fail("the refusal must reach the job, which Jahia then reports as failed");
+        } catch (DataFetchingException refusal) {
+            assertTrue(refusal.getMessage().contains("*jcontent"));
+        }
+        assertTrue(service.updateCalls.isEmpty());
+        assertEquals(0, service.storeIndexReads);
+    }
+
+    @Test
+    public void theStartOfTheModuleUpdatesNothingWithAnInvalidExcludedModule() {
+        assertTrue(service.updatesOnStartup(true));
+        assertFalse(service.updatesOnStartup(false));
+
+        service.invalidExcludedModules = List.of("*jcontent");
+        assertFalse(service.updatesOnStartup(true));
     }
 
     private void assertUpdatesNothing(UpdateModulesResult result) {
