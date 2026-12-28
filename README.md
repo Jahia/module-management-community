@@ -141,7 +141,7 @@ A change of the file applies at once, except in read-only mode, where Jahia refu
 
 Each run reads the store index again, then updates the modules as `updateModules` does, and starts the new versions:
 
-- It installs every kind of update, **major updates included**, which can break a site. List the modules that you update by hand in `excludedModules`: an entry excludes the module of that name, and the modules whose name starts with it and a dot.
+- It installs every kind of update, **major updates included**, which can break a site. List the modules that you update by hand in `excludedModules`: an entry excludes the module of that name, and the modules whose name starts with it and a dot. An excluded module gets no scheduled security update either. The module list shows no update for it, but the **Version history** tab of its details still offers the newer versions of the store.
 - When it finds more updates than `maxModulesToUpdate`, it installs none of them, and Jahia reports the job as failed. Install some by hand, or raise the limit.
 - It installs nothing when the store does not answer, nor in maintenance or read-only mode.
 - It leaves out an update when a dependency would be unmet, with the reason in the log.
@@ -165,7 +165,7 @@ The list of these issues comes from the module [security-updates](https://github
 
 `security-updates` reads the security feed of the Jahia Store by default. Without recent data from it, or from a feed of your own, the job installs nothing.
 
-`refreshModuleUpdatesInBackgroundCron` is another schedule: it only reads the store index, every day at 2 AM by default, and installs nothing. `updateOnModuleStartup` installs the updates without the limit each time the module starts, and at each change of this file, a new schedule included. The dialog warns about it when it is on.
+`refreshModuleUpdatesInBackgroundCron` is another schedule: it only reads the store index, every day at 2 AM by default, and installs nothing. An empty value turns it off, and so does an invalid one, which the module logs at `ERROR`. `updateOnModuleStartup` installs the updates without the limit each time the module starts, and at each change of this file, a new schedule included. The dialog warns about it when it is on.
 
 ## GraphQL API
 

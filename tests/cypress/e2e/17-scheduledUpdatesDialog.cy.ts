@@ -133,12 +133,14 @@ describe('Module Management Community — dialog of the scheduled updates', () =
             expect(warning[0].scrollHeight, 'height of the text').to.be.at.most(warning[0].clientHeight);
         });
         byId('warning-allUpdates').parent().should('have.attr', 'role', 'status');
+        byId('warning-allUpdates').should('contain.text', 'excludedModules').and('contain.text', 'not even for security').and('contain.text', 'Version history tab');
         byId('warning-securityMissing').should('not.exist');
         byId('warning-startup').should('not.exist');
 
         switchOf('Security updates only').click();
         byId('warning-allUpdates').should('not.exist');
         byId('warning-securityMissing').should('be.visible');
+        byId('dialog').should('contain.text', 'The modules listed in excludedModules, in the configuration file, get no scheduled update');
     });
 
     it('warns that a change installs every update when updateOnModuleStartup is true', () => {
