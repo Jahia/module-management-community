@@ -98,7 +98,9 @@ const CronField = ({cron, timeZone, preview, inputRef, onChange}) => {
                     {t('label.scheduledUpdates.cronHelp', {timeZone, interpolation: {escapeValue: false}})}
                 </Typography>
                 {/* A11y 4.1.3: both regions stay in the page, so a screen reader reads each change */}
-                <div role="alert" id={`${uid}-error`} className={styles.fieldError} data-testid="scheduled-updates-cron-error">{message}</div>
+                <div role="alert" id={`${uid}-error`} className={styles.fieldError} data-testid="scheduled-updates-cron-error">
+                    {message && <Typography variant="body">{message}</Typography>}
+                </div>
             </div>
             <div role="status" className={styles.runs} data-testid="scheduled-updates-next-runs">
                 {isChecking && <Typography variant="body">{t('label.scheduledUpdates.checking')}</Typography>}
@@ -106,7 +108,9 @@ const CronField = ({cron, timeZone, preview, inputRef, onChange}) => {
                     <>
                         <Typography variant="body">{t('label.scheduledUpdates.nextRuns')}</Typography>
                         <ul>
-                            {nextRuns.map(run => <li key={run}><time dateTime={run}>{formatRun(run)}</time></li>)}
+                            {nextRuns.map(run => (
+                                <Typography key={run} variant="body" component="li"><time dateTime={run}>{formatRun(run)}</time></Typography>
+                            ))}
                         </ul>
                     </>
                 )}
