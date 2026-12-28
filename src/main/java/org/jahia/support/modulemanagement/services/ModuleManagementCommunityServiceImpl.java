@@ -309,7 +309,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         excludeModules = excludedModulePatterns(config.excludedModules());
         invalidExcludedModules = entriesWithInvalidPattern(config.excludedModules());
         if (!invalidExcludedModules.isEmpty()) {
-            logger.error("excludedModules has entries that are not valid patterns: {}. No automatic update runs until they are corrected", invalidExcludedModules);
+            logger.error("excludedModules has entries that are not valid patterns: {}. Until they are corrected, no scheduled update runs and updateOnModuleStartup prepares none", invalidExcludedModules);
         }
         maxModulesToUpdate = config.maxModulesToUpdate();
         scheduledUpdatesEnabled = StringUtils.isNotBlank(config.updateModulesInBackgroundCron());
