@@ -2,6 +2,9 @@ package org.jahia.support.modulemanagement.services;
 
 import org.junit.Test;
 
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -33,6 +36,26 @@ public class ExcludedModulesTest {
         for (String none : new String[]{null, "", " , "}) {
             assertFalse(isExcluded(none, "jcontent/"));
         }
+    }
+
+    @Test
+    public void anEntryThatIsNoValidPatternIsReportedAndKeepsTheOthers() {
+        String excludedModules = "*jcontent, org.apache.karaf, jcontent(";
+        assertEquals(List.of("*jcontent", "jcontent("), ModuleManagementCommunityServiceImpl.entriesWithInvalidPattern(excludedModules));
+        assertTrue(isExcluded(excludedModules, "org.apache.karaf.shell.core/"));
+        assertFalse(isExcluded(excludedModules, "jcontent/"));
+    }
+
+    @Test
+    public void noValidEntryIsReported() {
+        for (String valid : new String[]{null, "", " , ", "org.apache.karaf, org.jahia.*"}) {
+            assertTrue(ModuleManagementCommunityServiceImpl.entriesWithInvalidPattern(valid).isEmpty());
+        }
+    }
+
+    @Test
+    public void anEntryThatIsAPatternStillExcludesWhatItMatches() {
+        assertTrue(isExcluded("org.jahia.*", "org.jahia.support/1.0.0"));
     }
 
     private static boolean isExcluded(String excludedModules, String bundleKey) {
