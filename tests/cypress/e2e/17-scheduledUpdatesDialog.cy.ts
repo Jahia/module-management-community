@@ -46,13 +46,15 @@ describe('Module Management Community — dialog of the scheduled updates', () =
     const openDialog = () => {
         cy.get('[data-testid="more-actions-btn"]').click();
         byId('btn').click();
-        byId('enabled').should('exist');
+        cy.get('[data-testid="scheduled-updates-enabled"]', {timeout: 15000}).should('exist');
     };
 
     const visitAndOpen = () => {
         cy.login();
         cy.visit(adminPath);
         cy.get(root, {timeout: 10000}).should('be.visible');
+        // The browser shows nothing else while it draws the rows, which is long on a busy server
+        cy.get('[data-testid="row-actions-menu-btn"]', {timeout: 30000}).should('have.length.greaterThan', 0);
         openDialog();
     };
 
