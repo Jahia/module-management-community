@@ -4,6 +4,7 @@ import graphql.annotations.annotationTypes.GraphQLDefaultValue;
 import graphql.annotations.annotationTypes.GraphQLDescription;
 import graphql.annotations.annotationTypes.GraphQLField;
 import graphql.annotations.annotationTypes.GraphQLName;
+import graphql.annotations.annotationTypes.GraphQLNonNull;
 import org.jahia.modules.graphql.provider.dxm.DataFetchingException;
 import org.jahia.modules.graphql.provider.dxm.util.GqlUtils;
 import org.jahia.osgi.BundleUtils;
@@ -35,6 +36,21 @@ public class ModuleManagementMutationResult {
                                      @GraphQLName("filters") List<String> filters) throws IOException {
         checkForceUpdateAll(forceUpdateAll, JCRSessionFactory.getInstance().getCurrentUser());
         return new GqlUpdateModulesResult(moduleManagementCommunityService().updateModules(jahiaOnly, dryRun, filters, autostart, uninstallPrevious, forceUpdateAll, onStartup));
+    }
+
+    @GraphQLField
+    @GraphQLName("saveScheduledUpdates")
+    @GraphQLDescription("Save the settings of the scheduled updates in the configuration file of the module, and return them")
+    public GqlScheduledUpdates saveScheduledUpdates(
+            @GraphQLName("cron") @GraphQLNonNull @GraphQLDescription("The Quartz cron expression; empty to schedule no update") String cron,
+            @GraphQLName("securityOnly") @GraphQLNonNull @GraphQLDescription("True to install only the updates that fix known security issues") boolean securityOnly) throws IOException {
+        JahiaUser user = JCRSessionFactory.getInstance().getCurrentUser();
+        try {
+            return ModuleManagementQueryResult.toGqlScheduledUpdates(ModuleManagementQueryResult.scheduledUpdateSettings()
+                    .save(cron, securityOnly, user == null ? null : user.getUsername()));
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw new DataFetchingException(e.getMessage(), e);
+        }
     }
 
     /**

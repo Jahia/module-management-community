@@ -26,6 +26,13 @@ public final class SecurityFixes {
     }
 
     /**
+     * @return true when security-updates runs; {@link #read} can still find no recent security feed
+     */
+    public static boolean isAvailable(BundleContext bundleContext) {
+        return bundleContext.getServiceReference(SERVICE) != null;
+    }
+
+    /**
      * @return one fix for each installed module with known security issues
      * @throws SecurityFixesUnavailableException when security-updates does not run, or has no recent security feed
      */

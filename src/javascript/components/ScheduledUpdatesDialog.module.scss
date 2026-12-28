@@ -1,0 +1,56 @@
+.body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--moon-spacing-medium);
+}
+
+.schedule {
+    display: flex;
+    flex-direction: column;
+    gap: var(--moon-spacing-medium);
+}
+
+.presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--moon-spacing-small);
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--moon-spacing-nano);
+}
+
+.switchLabelRow {
+    display: flex;
+    gap: var(--moon-spacing-small);
+    align-items: center;
+
+    cursor: pointer;
+}
+
+.secondary {
+    color: var(--moon-color-gray_dark);
+}
+
+.runs ul {
+    margin: var(--moon-spacing-nano) 0 0;
+    padding-left: var(--moon-spacing-medium);
+}
+
+/* A11y 1.4.6: danger_dark reaches 10:1 on white */
+.fieldError {
+    color: var(--moon-color-danger_dark);
+}
+
+/* danger_dark on danger_plain20 is 7.75:1 */
+.error {
+    padding: var(--moon-spacing-small) var(--moon-spacing-medium);
+
+    color: var(--moon-color-danger_dark);
+
+    border-left: 4px solid var(--moon-color-danger);
+    border-radius: var(--moon-radius);
+    background: var(--moon-color-danger_plain20);
+}

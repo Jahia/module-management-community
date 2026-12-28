@@ -4,6 +4,7 @@ import graphql.annotations.annotationTypes.GraphQLDefaultValue;
 import graphql.annotations.annotationTypes.GraphQLDescription;
 import graphql.annotations.annotationTypes.GraphQLField;
 import graphql.annotations.annotationTypes.GraphQLName;
+import graphql.annotations.annotationTypes.GraphQLNonNull;
 import org.apache.karaf.features.Feature;
 import org.jahia.api.settings.SettingsBean;
 import org.jahia.modules.graphql.provider.dxm.DataFetchingException;
@@ -13,6 +14,9 @@ import org.jahia.services.content.JCRSessionFactory;
 import org.jahia.support.modulemanagement.ExportOptions;
 import org.jahia.support.modulemanagement.ModuleManagementCommunityService;
 import org.jahia.support.modulemanagement.SuperAdministrators;
+import org.jahia.support.modulemanagement.schedule.ScheduledUpdateSettings;
+import org.jahia.support.modulemanagement.schedule.ScheduledUpdates;
+import org.jahia.support.modulemanagement.security.SecurityFixes;
 import org.osgi.framework.Bundle;
 import org.osgi.framework.FrameworkUtil;
 
@@ -63,6 +67,33 @@ public class ModuleManagementQueryResult {
     @GraphQLDescription("Return true if the current user can force the update of more modules than the limit: a super administrator, root or a member of the server group administrators")
     public boolean canForceUpdateAll() {
         return SuperAdministrators.isSuperAdministrator(JCRSessionFactory.getInstance().getCurrentUser());
+    }
+
+    @GraphQLField
+    @GraphQLName("scheduledUpdates")
+    @GraphQLDescription("Return the settings of the scheduled updates")
+    public GqlScheduledUpdates getScheduledUpdates() throws IOException {
+        return toGqlScheduledUpdates(scheduledUpdateSettings().read());
+    }
+
+    @GraphQLField
+    @GraphQLName("schedulePreview")
+    @GraphQLDescription("Check a cron expression for the scheduled updates, and return its next runs; nothing is saved")
+    public GqlSchedulePreview getSchedulePreview(@GraphQLName("cron") @GraphQLNonNull String cron) {
+        return GqlSchedulePreview.of(cron);
+    }
+
+    static ScheduledUpdateSettings scheduledUpdateSettings() {
+        ScheduledUpdateSettings settings = BundleUtils.getOsgiService(ScheduledUpdateSettings.class, null);
+        if (settings == null) {
+            throw new IllegalStateException("The settings of the scheduled updates are not available");
+        }
+        return settings;
+    }
+
+    static GqlScheduledUpdates toGqlScheduledUpdates(ScheduledUpdates settings) {
+        return new GqlScheduledUpdates(settings,
+                SecurityFixes.isAvailable(FrameworkUtil.getBundle(ModuleManagementQueryResult.class).getBundleContext()));
     }
 
     @GraphQLField
