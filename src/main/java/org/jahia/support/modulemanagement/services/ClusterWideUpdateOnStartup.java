@@ -125,7 +125,7 @@ public class ClusterWideUpdateOnStartup implements EventHandler {
     private void startOrDrop(Path script, Set<String> installed, boolean clustered) {
         try {
             String refusal = refusalToRun(script, installed, clustered);
-            String name = StringUtils.removeEnd(script.getFileName().toString(), SKIPPED);
+            String name = StringUtils.substringBeforeLast(script.getFileName().toString(), SKIPPED);
             Path renamed = script.resolveSibling(refusal == null ? name : name + FAILED);
             Files.move(script, renamed, StandardCopyOption.REPLACE_EXISTING);
             if (refusal == null) {
