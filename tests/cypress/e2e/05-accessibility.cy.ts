@@ -1046,8 +1046,9 @@ describe('Module Management Community — keyboard and screen reader', () => {
             failField('storeModules', 'Store unreachable');
             cy.get('[data-testid="install-from-store-btn"]').click();
             cy.wait('@storeModulesFailure');
+            // An empty alert is there from the start: the filter waits for the text, so it needs the long timeout too
             cy.get('[data-testid="install-from-store-dialog"] [role="alert"]', {timeout: 15000})
-                .filter((_, el) => el.textContent.trim() !== '')
+                .filter((_, el) => el.textContent.trim() !== '', {timeout: 15000})
                 .should('have.length', 1)
                 .and('have.text', 'Failed to load the store module catalogue. Please try again.')
                 .and('be.visible');
