@@ -34,6 +34,8 @@ public class WaitingUpdateTest {
 
     private static final String JCONTENT = "jcontent/3.7.0 : 3.7.1";
     private static final String SITEMAP = "sitemap/4.0.0 : 4.1.0";
+    /** The name that 1.2.0 and older versions gave: a date without a time. */
+    private static final String OLD_NAME = "module-management-community-2026-03-01.clusterSynchronized.yaml.skipped";
     private static final Set<String> INSTALLED = Set.of("jcontent", "sitemap");
 
     @Rule
@@ -50,7 +52,7 @@ public class WaitingUpdateTest {
     @Test
     public void aWaitingUpdateStarts() throws IOException {
         waiting("2026-12-20", JCONTENT);
-        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED);
         assertEquals(List.of(started("2026-12-20")), scripts());
     }
 
@@ -60,7 +62,7 @@ public class WaitingUpdateTest {
         script(older, SITEMAP);
         waiting("2026-12-20", JCONTENT);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED);
         assertEquals(List.of(older, started("2026-12-20")), scripts());
     }
 
@@ -69,7 +71,7 @@ public class WaitingUpdateTest {
         jahiaStart.readExcludedModules("org.apache.karaf, jcontent");
         waiting("2026-12-20", SITEMAP, JCONTENT);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED);
         assertEquals(List.of(dropped("2026-12-20")), scripts());
     }
 
@@ -78,7 +80,7 @@ public class WaitingUpdateTest {
         waiting("2026-06-01", JCONTENT);
         waiting("2026-12-20", SITEMAP);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED);
         assertEquals(List.of(started("2026-06-01"), started("2026-12-20")), scripts());
         assertEquals(scriptOf(SITEMAP), Files.readString(folder.resolve(started("2026-12-20"))));
     }
@@ -92,18 +94,18 @@ public class WaitingUpdateTest {
         script(second, SITEMAP);
         assertEquals("Jahia ignores them until the next start", List.of(first, second), scripts());
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED);
         assertEquals(List.of("module-management-community-2026-12-20-103015-000.clusterSynchronized.yaml",
                 "module-management-community-2026-12-20-103017-000.clusterSynchronized.yaml"), scripts());
     }
 
     @Test
-    public void aSingleServerDropsAnUpdateThatAnOlderVersionNeverRan() throws IOException {
-        waiting("2026-03-01", JCONTENT);
-        waiting("2026-12-20-103015-000", SITEMAP);
+    public void anUpdateThatAnOlderVersionLeftIsDropped() throws IOException {
+        script(OLD_NAME, JCONTENT);
+        waiting("2026-12-20", SITEMAP);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED, false);
-        assertEquals(List.of(dropped("2026-03-01"), started("2026-12-20-103015-000")), scripts());
+        jahiaStart.startWaitingUpdates(folder, INSTALLED);
+        assertEquals(List.of(started("2026-12-20"), OLD_NAME.replace(".skipped", ".failed")).stream().sorted().collect(Collectors.toList()), scripts());
     }
 
     @Test
@@ -111,7 +113,7 @@ public class WaitingUpdateTest {
         waiting("2026-06-01", JCONTENT, "legacy-default-components/1.0.0 : 1.3.0");
         waiting("2026-12-20", SITEMAP);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED);
         assertEquals(List.of(dropped("2026-06-01"), started("2026-12-20")), scripts());
     }
 
@@ -120,7 +122,7 @@ public class WaitingUpdateTest {
         jahiaStart.readExcludedModules("jcontent/3\\.7\\.0");
         waiting("2026-12-20", JCONTENT);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED);
         assertEquals(List.of(dropped("2026-12-20")), scripts());
     }
 
@@ -130,7 +132,7 @@ public class WaitingUpdateTest {
         waiting("2026-12-19", SITEMAP);
         waiting("2026-12-20", JCONTENT);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED);
         assertEquals(List.of(started("2026-12-19"), dropped("2026-12-20")), scripts());
     }
 
@@ -139,7 +141,7 @@ public class WaitingUpdateTest {
         Files.createDirectory(folder.resolve(waitingName("2026-12-19")));
         waiting("2026-12-20", SITEMAP);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED);
         assertEquals(List.of(waitingName("2026-12-19"), started("2026-12-20")), scripts());
     }
 
@@ -149,25 +151,25 @@ public class WaitingUpdateTest {
         waiting("2026-12-19", JCONTENT);
         waiting("2026-12-20", SITEMAP);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED);
         assertEquals(List.of(dropped("2026-12-19"), dropped("2026-12-20")), scripts());
     }
 
     @Test
     public void aWaitingScriptThatNamesNoModuleIsDropped() throws IOException {
-        Files.writeString(folder.resolve("module-management-community-2026-12-20.clusterSynchronized.yaml.skipped"),
+        Files.writeString(folder.resolve(waitingName("2026-12-20")),
                 "- installOrUpgradeBundle: 'mvn:org.jahia.modules/jcontent/3.7.1'\n");
-        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED);
         assertEquals(List.of(dropped("2026-12-20")), scripts());
     }
 
     @Test
     public void nothingStartsWithoutAWaitingUpdate() throws IOException {
-        jahiaStart.startWaitingUpdates(folder.resolve("missing"), INSTALLED, true);
+        jahiaStart.startWaitingUpdates(folder.resolve("missing"), INSTALLED);
         String installed = "module-management-community-2026-12-01.clusterSynchronized.yaml.installed";
         script(installed, JCONTENT);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED);
         assertEquals(List.of(installed), scripts());
     }
 
@@ -197,15 +199,15 @@ public class WaitingUpdateTest {
     }
 
     private static String waitingName(String date) {
-        return "module-management-community-" + date + ".clusterSynchronized.yaml.skipped";
+        return "module-management-community-" + date + "-103015-000.clusterSynchronized.yaml.skipped";
     }
 
     private static String started(String date) {
-        return "module-management-community-" + date + ".clusterSynchronized.yaml";
+        return "module-management-community-" + date + "-103015-000.clusterSynchronized.yaml";
     }
 
     private static String dropped(String date) {
-        return "module-management-community-" + date + ".clusterSynchronized.yaml.failed";
+        return "module-management-community-" + date + "-103015-000.clusterSynchronized.yaml.failed";
     }
 
     private void script(String name, String... updates) throws IOException {
