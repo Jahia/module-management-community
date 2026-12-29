@@ -198,7 +198,7 @@
         "updateOptions": "Update options"
       },
       "onStartup": "Update on next startup",
-      "onStartupDesc": "Write the provisioning script to the patches folder so it runs on the next server restart instead of immediately.",
+      "onStartupDesc": "Write the provisioning script to the patches folder so it runs on the next restart of the server (in a cluster, of the processing server) instead of immediately.",
       "presets": {
         "apply": "Apply now",
         "applyDesc": "Live mode: updates are applied immediately. Previous versions are uninstalled.",

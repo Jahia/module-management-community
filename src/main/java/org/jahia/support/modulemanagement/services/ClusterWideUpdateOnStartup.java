@@ -44,15 +44,18 @@ import static org.jahia.support.modulemanagement.services.ModuleManagementCommun
         Constants.SERVICE_DESCRIPTION + "=Jahia Cluster Wide Update On Startup",
         Constants.SERVICE_VENDOR + "=" + Jahia.VENDOR_NAME,
         EventConstants.EVENT_TOPIC + "=" + FrameworkService.EVENT_TOPIC_LIFECYCLE,
-        EventConstants.EVENT_FILTER + "=(|(type=" + FrameworkService.EVENT_TYPE_CLUSTER_STARTED + ")(type=" + FrameworkService.EVENT_TYPE_FINAL_START_LEVEL_REACHED + "))"}, immediate = true,
+        EventConstants.EVENT_FILTER + "=" + ClusterWideUpdateOnStartup.STARTS}, immediate = true,
         configurationPid = "org.jahia.support.modulemanagement.services.ModuleManagementCommunityService", configurationPolicy = ConfigurationPolicy.REQUIRE)
 public class ClusterWideUpdateOnStartup implements EventHandler {
     private final Logger logger = LoggerFactory.getLogger(ClusterWideUpdateOnStartup.class);
 
+    /** The events that end the start of a cluster and of a single server. */
+    static final String STARTS = "(|(type=" + FrameworkService.EVENT_TYPE_CLUSTER_STARTED + ")(type=" + FrameworkService.EVENT_TYPE_FINAL_START_LEVEL_REACHED + "))";
     private static final String SKIPPED = ".skipped";
     /** The suffix of a script that Jahia could not run: it ignores the file, which stays there for an administrator. */
     private static final String FAILED = ".failed";
-    /** Up to 1.2.0, the name had no time. */
+    /** The name that 1.2.0 and older versions gave, with no time: only a cluster ran such a script. */
+    private static final Pattern OLD_WAITING_UPDATE = Pattern.compile("module-management-community-\\d{4}-\\d{2}-\\d{2}\\.clusterSynchronized\\.yaml\\.skipped");
     private static final Pattern WAITING_UPDATE = Pattern.compile("module-management-community-\\d{4}-\\d{2}-\\d{2}(-\\d{6}-\\d{3})?\\.clusterSynchronized\\.yaml\\.skipped");
     /** The line of the script that names its updates, such as {@code jcontent/3.7.0 : 3.7.1}. */
     private static final Pattern UPDATES_OF_THE_SCRIPT = Pattern.compile("log:log 'Bundles (.+) installed'");
@@ -90,7 +93,7 @@ public class ClusterWideUpdateOnStartup implements EventHandler {
                 .map(Bundle::getSymbolicName)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        startWaitingUpdates(Path.of(settingsBean.getJahiaVarDiskPath(), "patches", "provisioning"), installed);
+        startWaitingUpdates(Path.of(settingsBean.getJahiaVarDiskPath(), "patches", "provisioning"), installed, settingsBean.isClusterActivated());
     }
 
     /** The nodes of a cluster first synchronize their modules; Jahia tells the end of that to a cluster only. */
@@ -99,28 +102,29 @@ public class ClusterWideUpdateOnStartup implements EventHandler {
     }
 
     /**
-     * Starts the updates that wait, and drops those that may not run any more. An old one does no harm: Jahia skips the
-     * modules that have a more recent version by now.
+     * Starts the updates that wait, and drops those that may not run any more. Jahia itself skips the modules that have
+     * a more recent version by now.
      *
      * @param installed the names of the installed bundles
+     * @param clustered false on a single server, where an old script never ran: an administrator can have given it up
      */
-    void startWaitingUpdates(Path folder, Set<String> installed) {
+    void startWaitingUpdates(Path folder, Set<String> installed, boolean clustered) {
         try {
             List<Path> waiting = waitingUpdates(folder);
             if (waiting.isEmpty()) {
                 logger.info("No update waits for this start of Jahia in {}", folder);
             }
             for (Path script : waiting) {
-                startOrDrop(script, installed);
+                startOrDrop(script, installed, clustered);
             }
         } catch (IOException e) {
             logger.error("The updates that wait for the next start of Jahia cannot be listed: {}", e.getMessage(), e);
         }
     }
 
-    private void startOrDrop(Path script, Set<String> installed) {
+    private void startOrDrop(Path script, Set<String> installed, boolean clustered) {
         try {
-            String refusal = refusalToRun(script, installed);
+            String refusal = refusalToRun(script, installed, clustered);
             String name = StringUtils.removeEnd(script.getFileName().toString(), SKIPPED);
             Path renamed = script.resolveSibling(refusal == null ? name : name + FAILED);
             Files.move(script, renamed, StandardCopyOption.REPLACE_EXISTING);
@@ -147,7 +151,10 @@ public class ClusterWideUpdateOnStartup implements EventHandler {
     }
 
     /** Why the script may not run, or null when it may. */
-    private String refusalToRun(Path script, Set<String> installed) throws IOException {
+    private String refusalToRun(Path script, Set<String> installed, boolean clustered) throws IOException {
+        if (!clustered && OLD_WAITING_UPDATE.matcher(script.getFileName().toString()).matches()) {
+            return "an older version of this module prepared it and never ran it on a single server: prepare it again if you still need it";
+        }
         if (!invalidExcludedModules.isEmpty()) {
             return "these entries of excludedModules are not valid patterns: " + invalidExcludedModules;
         }

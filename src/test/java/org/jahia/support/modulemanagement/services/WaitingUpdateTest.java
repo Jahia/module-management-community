@@ -5,6 +5,9 @@ import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
+import org.osgi.framework.Filter;
+import org.osgi.framework.FrameworkUtil;
+import org.osgi.framework.InvalidSyntaxException;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -14,6 +17,7 @@ import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -46,7 +50,7 @@ public class WaitingUpdateTest {
     @Test
     public void aWaitingUpdateStarts() throws IOException {
         waiting("2026-12-20", JCONTENT);
-        jahiaStart.startWaitingUpdates(folder, INSTALLED);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
         assertEquals(List.of(started("2026-12-20")), scripts());
     }
 
@@ -56,7 +60,7 @@ public class WaitingUpdateTest {
         script(older, SITEMAP);
         waiting("2026-12-20", JCONTENT);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
         assertEquals(List.of(older, started("2026-12-20")), scripts());
     }
 
@@ -65,7 +69,7 @@ public class WaitingUpdateTest {
         jahiaStart.readExcludedModules("org.apache.karaf, jcontent");
         waiting("2026-12-20", SITEMAP, JCONTENT);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
         assertEquals(List.of(dropped("2026-12-20")), scripts());
     }
 
@@ -74,7 +78,7 @@ public class WaitingUpdateTest {
         waiting("2026-06-01", JCONTENT);
         waiting("2026-12-20", SITEMAP);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
         assertEquals(List.of(started("2026-06-01"), started("2026-12-20")), scripts());
         assertEquals(scriptOf(SITEMAP), Files.readString(folder.resolve(started("2026-12-20"))));
     }
@@ -88,9 +92,18 @@ public class WaitingUpdateTest {
         script(second, SITEMAP);
         assertEquals("Jahia ignores them until the next start", List.of(first, second), scripts());
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
         assertEquals(List.of("module-management-community-2026-12-20-103015-000.clusterSynchronized.yaml",
                 "module-management-community-2026-12-20-103017-000.clusterSynchronized.yaml"), scripts());
+    }
+
+    @Test
+    public void aSingleServerDropsAnUpdateThatAnOlderVersionNeverRan() throws IOException {
+        waiting("2026-03-01", JCONTENT);
+        waiting("2026-12-20-103015-000", SITEMAP);
+
+        jahiaStart.startWaitingUpdates(folder, INSTALLED, false);
+        assertEquals(List.of(dropped("2026-03-01"), started("2026-12-20-103015-000")), scripts());
     }
 
     @Test
@@ -98,7 +111,7 @@ public class WaitingUpdateTest {
         waiting("2026-06-01", JCONTENT, "legacy-default-components/1.0.0 : 1.3.0");
         waiting("2026-12-20", SITEMAP);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
         assertEquals(List.of(dropped("2026-06-01"), started("2026-12-20")), scripts());
     }
 
@@ -107,7 +120,7 @@ public class WaitingUpdateTest {
         jahiaStart.readExcludedModules("jcontent/3\\.7\\.0");
         waiting("2026-12-20", JCONTENT);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
         assertEquals(List.of(dropped("2026-12-20")), scripts());
     }
 
@@ -117,7 +130,7 @@ public class WaitingUpdateTest {
         waiting("2026-12-19", SITEMAP);
         waiting("2026-12-20", JCONTENT);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
         assertEquals(List.of(started("2026-12-19"), dropped("2026-12-20")), scripts());
     }
 
@@ -126,7 +139,7 @@ public class WaitingUpdateTest {
         Files.createDirectory(folder.resolve(waitingName("2026-12-19")));
         waiting("2026-12-20", SITEMAP);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
         assertEquals(List.of(waitingName("2026-12-19"), started("2026-12-20")), scripts());
     }
 
@@ -136,7 +149,7 @@ public class WaitingUpdateTest {
         waiting("2026-12-19", JCONTENT);
         waiting("2026-12-20", SITEMAP);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
         assertEquals(List.of(dropped("2026-12-19"), dropped("2026-12-20")), scripts());
     }
 
@@ -144,18 +157,26 @@ public class WaitingUpdateTest {
     public void aWaitingScriptThatNamesNoModuleIsDropped() throws IOException {
         Files.writeString(folder.resolve("module-management-community-2026-12-20.clusterSynchronized.yaml.skipped"),
                 "- installOrUpgradeBundle: 'mvn:org.jahia.modules/jcontent/3.7.1'\n");
-        jahiaStart.startWaitingUpdates(folder, INSTALLED);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
         assertEquals(List.of(dropped("2026-12-20")), scripts());
     }
 
     @Test
     public void nothingStartsWithoutAWaitingUpdate() throws IOException {
-        jahiaStart.startWaitingUpdates(folder.resolve("missing"), INSTALLED);
+        jahiaStart.startWaitingUpdates(folder.resolve("missing"), INSTALLED, true);
         String installed = "module-management-community-2026-12-01.clusterSynchronized.yaml.installed";
         script(installed, JCONTENT);
 
-        jahiaStart.startWaitingUpdates(folder, INSTALLED);
+        jahiaStart.startWaitingUpdates(folder, INSTALLED, true);
         assertEquals(List.of(installed), scripts());
+    }
+
+    @Test
+    public void bothEndsOfStartReachTheComponent() throws InvalidSyntaxException {
+        Filter filter = FrameworkUtil.createFilter(ClusterWideUpdateOnStartup.STARTS);
+        assertTrue(filter.matches(Map.of("type", FrameworkService.EVENT_TYPE_CLUSTER_STARTED)));
+        assertTrue(filter.matches(Map.of("type", FrameworkService.EVENT_TYPE_FINAL_START_LEVEL_REACHED)));
+        assertFalse(filter.matches(Map.of("type", FrameworkService.EVENT_TYPE_SPRING_BRIDGE_STARTED)));
     }
 
     @Test
