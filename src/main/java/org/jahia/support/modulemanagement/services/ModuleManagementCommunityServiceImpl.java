@@ -389,6 +389,15 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     }
 
     /**
+     * Whether an entry excludes the installed bundle {@code symbolicName/version}: by its name, or by its name and
+     * version. The same rule applies when an update is prepared and when one that waited starts.
+     */
+    static boolean isExcluded(Set<Pattern> excludedModules, String bundleKey) {
+        String anyVersion = StringUtils.substringBefore(bundleKey, "/") + "/";
+        return excludedModules.stream().anyMatch(pattern -> pattern.matcher(bundleKey).matches() || pattern.matcher(anyVersion).matches());
+    }
+
+    /**
      * The entries that are not valid patterns. Such an entry excludes nothing, so the module that it was meant to
      * protect is not known: no update may run on its own.
      *
@@ -591,12 +600,12 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     /** @return the download URL of the fixed version */
     private String downloadUrlOf(SecurityFix fix) throws FixNotInstallableException {
         String name = fix.getModuleName();
-        if (excludeModules.stream().anyMatch(pattern -> pattern.matcher(name + "/").matches())) {
-            throw new FixNotInstallableException("excludedModules lists the module");
-        }
         Bundle active = Arrays.stream(bundleContext.getBundles())
                 .filter(bundle -> bundle.getState() == Bundle.ACTIVE && name.equals(bundle.getSymbolicName()))
                 .findFirst().orElseThrow(() -> new FixNotInstallableException("the module is not active"));
+        if (isExcluded(excludeModules, name + "/" + active.getVersion())) {
+            throw new FixNotInstallableException("excludedModules lists the module");
+        }
         VersionScheme vs = new GenericVersionScheme();
         try {
             Version installed = vs.parseVersion(active.getVersion().toString());
@@ -1003,7 +1012,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
                 continue;
             }
             String symbolicName = bundle.getSymbolicName();
-            if (excludeModules.stream().anyMatch(p -> p.matcher(symbolicName + "/").matches())) {
+            if (isExcluded(excludeModules, symbolicName + "/" + bundle.getVersion())) {
                 logger.debug("Skipping excluded module: {}", symbolicName);
                 continue;
             }
@@ -1322,7 +1331,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     private void checkBundleUpdates(String bundleKey, BundleService.BundleInformation bundleInfo, MavenResolver resolver, Map<String, String> updates) {
         if (bundleInfo.getOsgiState() == BundleState.ACTIVE) {
             String key = getBundleKey(bundleKey);
-            if (excludeModules.stream().anyMatch(pattern -> pattern.matcher(key).matches())) {
+            if (isExcluded(excludeModules, key)) {
                 logger.debug("Skipping excluded module: {}", key);
                 return;
             }

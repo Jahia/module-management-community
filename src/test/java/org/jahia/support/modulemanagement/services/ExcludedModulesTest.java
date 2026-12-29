@@ -59,7 +59,6 @@ public class ExcludedModulesTest {
     }
 
     private static boolean isExcluded(String excludedModules, String bundleKey) {
-        return ModuleManagementCommunityServiceImpl.excludedModulePatterns(excludedModules).stream()
-                .anyMatch(pattern -> pattern.matcher(bundleKey).matches());
+        return ModuleManagementCommunityServiceImpl.isExcluded(ModuleManagementCommunityServiceImpl.excludedModulePatterns(excludedModules), bundleKey);
     }
 }

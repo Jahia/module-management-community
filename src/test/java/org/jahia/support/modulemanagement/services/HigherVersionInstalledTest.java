@@ -102,6 +102,15 @@ public class HigherVersionInstalledTest {
         assertEquals(Collections.emptyMap(), service.checkUpdates(true));
     }
 
+    @Test
+    public void anExcludedEntryWithAVersionLeavesNoUpdateOfThatInstalledVersion() throws Exception {
+        field("excludeModules").set(service, ModuleManagementCommunityServiceImpl.excludedModulePatterns(MODULE + "/1\\.0\\.0"));
+        assertEquals(Collections.emptyMap(), service.checkUpdates(true));
+
+        field("excludeModules").set(service, ModuleManagementCommunityServiceImpl.excludedModulePatterns(MODULE + "/0\\.9\\.0"));
+        assertEquals("another version keeps the update", Collections.singleton(MODULE + "/1.0.0 : 1.2.0"), service.checkUpdates(true).keySet());
+    }
+
     private static Field field(String name) throws NoSuchFieldException {
         Field field = ModuleManagementCommunityServiceImpl.class.getDeclaredField(name);
         field.setAccessible(true);

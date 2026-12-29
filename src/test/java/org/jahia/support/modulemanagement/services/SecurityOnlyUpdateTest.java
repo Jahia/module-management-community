@@ -170,6 +170,13 @@ public class SecurityOnlyUpdateTest {
     }
 
     @Test
+    public void leavesOutAnExcludedVersionOfAModule() throws Exception {
+        set("excludeModules", ModuleManagementCommunityServiceImpl.excludedModulePatterns("jcontent/3\\.4\\.0"));
+
+        assertSkipped(fix("jcontent", "3.4.0", "3.5.0"), "excludedModules");
+    }
+
+    @Test
     public void leavesOutAModuleWithAVersionAsHighInstalledNextToIt() throws Exception {
         bundles.add(module("jcontent", "3.6.0", Bundle.RESOLVED));
 
