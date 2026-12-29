@@ -139,10 +139,7 @@ public class ClusterWideUpdateOnStartup implements EventHandler {
         return excluded.isEmpty() ? null : "excludedModules lists modules that it updates: " + excluded;
     }
 
-    /** As when the update was prepared: an entry matches the name of the module, or its name and installed version. */
     private boolean isExcluded(String update) {
-        String bundleKey = StringUtils.substringBefore(update, " : ");
-        String anyVersion = StringUtils.substringBefore(bundleKey, "/") + "/";
-        return excludedModules.stream().anyMatch(pattern -> pattern.matcher(bundleKey).matches() || pattern.matcher(anyVersion).matches());
+        return ModuleManagementCommunityServiceImpl.isExcluded(excludedModules, StringUtils.substringBefore(update, " : "));
     }
 }
