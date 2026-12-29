@@ -68,7 +68,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.Resource;
 
-import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import javax.jcr.Node;
 import javax.jcr.RepositoryException;
@@ -102,8 +101,8 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
     public static final String SERVICE_IS_NOT_AVAILABLE_IN_READ_ONLY_MODE = "ModuleManagementCommunityService is not available in read-only mode";
     public static final String SNAPSHOT = "SNAPSHOT";
     public static final String INVALID_VERSION_SPECIFICATION = "Invalid version specification";
-    public static final String CLUSTER_SYNCHRONIZED_YAML_SKIPPED = "module-management-community.clusterSynchronized.yaml.skipped"; // We need to use skipped suffix to avoid execution on startup before cluster is ready
-    public static final String CLUSTER_SYNCHRONIZED_YAML = "module-management-community.clusterSynchronized.yaml";
+    /** What ends the name of an update script that waits for the next start of Jahia: Jahia ignores the suffix .skipped. */
+    private static final String WAITING_SCRIPT_EXTENSION = ".clusterSynchronized.yaml.skipped";
 
     // ── Internal string constants (de-duplicated literals) ───────────────────────
     private static final String VERSION = "version";
@@ -513,7 +512,7 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         if (!options.dryRun) {
             if (options.onStartup) {
                 // Save script in SettingsBean.var path /patches on disk for running upon startup
-                FileUtils.write(Path.of(settingsBean.getJahiaVarDiskPath(), "patches", "provisioning", getProvisioningFilenameWithDateAndExtension(CLUSTER_SYNCHRONIZED_YAML_SKIPPED, ".clusterSynchronized")).toFile(), yamlScript, StandardCharsets.UTF_8, false);
+                FileUtils.write(Path.of(settingsBean.getJahiaVarDiskPath(), "patches", "provisioning", waitingScriptFilename(LocalDateTime.now())).toFile(), yamlScript, StandardCharsets.UTF_8, false);
             } else {
                 FileUtils.write(Path.of(settingsBean.getJahiaVarDiskPath(), "patches", "provisioning", updateScriptFilename(LocalDateTime.now())).toFile(), yamlScript, StandardCharsets.UTF_8, false);
                 updatesSnapshot.set(EMPTY_SNAPSHOT); // Clear the cache after execution
@@ -769,10 +768,9 @@ public class ModuleManagementCommunityServiceImpl implements ModuleManagementCom
         return "module-management-community-" + time.format(SCRIPT_TIME_FORMAT) + YAML_EXTENSION;
     }
 
-    @Nonnull
-    public static String getProvisioningFilenameWithDateAndExtension(String baseName, String extension) {
-        String dateStr = java.time.LocalDate.now().toString();
-        return baseName.replace(extension, "-" + dateStr + extension);
+    /** The file of an update that waits for the next start of Jahia: each one has its own, so that all of them run. */
+    static String waitingScriptFilename(LocalDateTime time) {
+        return "module-management-community-" + time.format(SCRIPT_TIME_FORMAT) + WAITING_SCRIPT_EXTENSION;
     }
 
     /**
